@@ -80,7 +80,7 @@ Why:
 
 ## Single-word tuning, full-pause cut fix, and stage timings
 
-Decision: `SpeakSettings::default()` uses `speed = 0.85`, `r_symbol = 'r'`, `mix_alpha = 0.50`, `cut_pause_fraction = 0.35` over the full trailing pause (leading punctuation and whitespace tokens of `carrier_suffix`, for example `". "`), with stress marks moved immediately before the first vowel of each syllable and `ˈ` ensured on standalone monosyllables.
+Decision: `SpeakSettings::default()` uses `speed = 0.85`, `r_symbol = 'r'`, `mix_alpha = 0.50`, `cut_pause_fraction = 0.35` over the full trailing pause (leading punctuation and whitespace tokens of `carrier_suffix`, for example `". "`), with stress marks moved immediately before the first vowel of each syllable and `ˈ` ensured on any unstressed standalone single word.
 
 Why the cut fix was needed:
 - Previously `cut_window` measured only the single `'.'` token (`25 ms` median) instead of the full `". "` pause (`75 ms` median). At `0.40 * dot` (`10 ms`), the `270`-sample (`16.9 ms`) final fade started `6.9 ms` before word end, cutting into the end of short words like `dýr` (`0.223 s`, pre-fade RMS ratio `0.339`).
@@ -90,8 +90,8 @@ Why the cut fix was needed:
   - `0.55 * full_pause`: `18/50` leaking (`max_tail = 0.512`).
 - `0.35 * full_pause` keeps the entire `16.9 ms` fade after word end without leaking the next carrier word.
 
-50-word tuning sweep (Allosaurus/panphon weighted feature edit distance, rough guide only):
-- `cut_040` (`cut = 0.40`): avg WED `4.2158` (short/mono `4.1459`) -- selected
+50-word tuning sweep (Allosaurus/panphon weighted feature edit distance, rough guide only; final default uses `cut_pause_fraction = 0.35` over the full trailing pause):
+- `cut_040` (`cut = 0.40` of dot token): avg WED `4.2158` (short/mono `4.1459`) -- best dot-only variant; superseded by `0.35` of full `". "` pause
 - `base_r` (`cut = 0.55`): avg WED `4.3634` (short/mono `4.8482`)
 - `base_tap` (`r = ɾ`): avg WED `4.5644`
 - `alpha_065`: avg WED `4.6635`

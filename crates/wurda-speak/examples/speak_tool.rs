@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
-use wurda_speak::{PackOverrides, SpeakSettings, SpeechEngine, write_wav_i16};
+use wurda_speak::{FileOverride, PackOverrides, SpeakSettings, SpeechEngine, write_wav_i16};
 
 #[derive(Deserialize)]
 struct Job {
@@ -64,7 +64,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut jobs_path: Option<PathBuf> = None;
     let mut results_path: Option<PathBuf> = None;
     let mut vocoder_override: Option<PathBuf> = None;
+    let mut vocoder_size: Option<u64> = None;
+    let mut vocoder_sha256: Option<String> = None;
     let mut pool_override: Option<PathBuf> = None;
+    let mut pool_size: Option<u64> = None;
+    let mut pool_sha256: Option<String> = None;
     let mut pool_is_f16 = false;
     let mut threads = 4usize;
 
@@ -74,7 +78,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--jobs" => jobs_path = args.next().map(PathBuf::from),
             "--results" => results_path = args.next().map(PathBuf::from),
             "--vocoder" => vocoder_override = args.next().map(PathBuf::from),
+            "--vocoder-size" => vocoder_size = args.next().and_then(|v| v.parse().ok()),
+            "--vocoder-sha256" => vocoder_sha256 = args.next(),
             "--pool" => pool_override = args.next().map(PathBuf::from),
+            "--pool-size" => pool_size = args.next().and_then(|v| v.parse().ok()),
+            "--pool-sha256" => pool_sha256 = args.next(),
             "--pool-f16" => pool_is_f16 = true,
             "--threads" => {
                 if let Some(v) = args.next() {
@@ -88,11 +96,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pack_dir = pack_dir.ok_or("--pack required")?;
     let jobs_path = jobs_path.ok_or("--jobs required")?;
 
+    let vocoder = match vocoder_override {
+        Some(path) => Some(FileOverride {
+            path,
+            size: vocoder_size.ok_or("--vocoder-size required with --vocoder")?,
+            sha256: vocoder_sha256.ok_or("--vocoder-sha256 required with --vocoder")?,
+        }),
+        None => None,
+    };
+    let pool = match pool_override {
+        Some(path) => Some(FileOverride {
+            path,
+            size: pool_size.ok_or("--pool-size required with --pool")?,
+            sha256: pool_sha256.ok_or("--pool-sha256 required with --pool")?,
+        }),
+        None => None,
+    };
     let overrides = PackOverrides {
-        vocoder_path: vocoder_override,
-        vocoder_sha256: None,
-        pool_path: pool_override,
-        pool_sha256: None,
+        vocoder,
+        pool,
         pool_is_f16,
     };
 
@@ -103,8 +125,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         t_load.elapsed().as_secs_f64() * 1000.0,
         engine.meta().pool_rows
     );
+    let spk = &engine.meta().manifest.speaker;
     eprintln!("Notice: {}", engine.meta().manifest.notice);
-    eprintln!("Speaker: {}", engine.meta().manifest.speaker);
+    eprintln!(
+        "Speaker: {} ({}, {}, endorsed={})",
+        spk.name, spk.source_dataset, spk.source_licence, spk.endorsed
+    );
 
     let raw = fs::read_to_string(&jobs_path)?;
     let mut results = Vec::new();

@@ -153,12 +153,12 @@ impl SpeechEngine {
         overrides: &PackOverrides,
         intra_threads: usize,
     ) -> Result<Self, SpeakError> {
-        let meta = LoadedPackMeta::load(pack_dir, overrides)?;
+        let (meta, models) = LoadedPackMeta::load_with_buffers(pack_dir, overrides)?;
         let env = ort::init()
             .build()
             .map_err(|e| SpeakError::Inference(format!("ort init failed: {e}")))?;
 
-        let build_session = |path: &Path| -> Result<Session, SpeakError> {
+        let build_session = |bytes: &[u8], label: &str| -> Result<Session, SpeakError> {
             Session::builder(&env)
                 .map_err(|e| SpeakError::Inference(format!("session builder failed: {e}")))?
                 .with_auto_device(AutoDevicePolicy::PreferCPU)
@@ -169,13 +169,14 @@ impl SpeechEngine {
                 .map_err(|e| SpeakError::Inference(format!("opt level failed: {e}")))?
                 .with_intra_threads(intra_threads)
                 .map_err(|e| SpeakError::Inference(format!("thread count failed: {e}")))?
-                .commit_from_file(path)
-                .map_err(|e| SpeakError::Inference(format!("load {} failed: {e}", path.display())))
+                .commit_from_memory(bytes)
+                .map_err(|e| SpeakError::Inference(format!("load {label} failed: {e}")))
         };
 
-        let kokoro = build_session(&meta.kokoro_onnx)?;
-        let wavlm = build_session(&meta.wavlm_onnx)?;
-        let vocoder = build_session(&meta.vocoder_onnx)?;
+        let kokoro = build_session(&models.kokoro, "kokoro_d.onnx")?;
+        let wavlm = build_session(&models.wavlm, "wavlm_enc6.onnx")?;
+        let vocoder = build_session(&models.vocoder, "hifigan_vocoder.onnx")?;
+        drop(models);
 
         Ok(Self {
             meta,
