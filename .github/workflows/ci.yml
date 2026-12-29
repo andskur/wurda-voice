@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  ci:
+    uses: andskur/wurda-ci/.github/workflows/rust-ci.yml@e30060b6e307291ce3aa10aa59a82c4230a8a917
+    with:
+      wasm-args: "-p wurda-pronounce"

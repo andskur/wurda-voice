@@ -1,0 +1,45 @@
+[package]
+name = "wurda-pronounce"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# VOICE-STAGE-DEP: enable publishing after release approval
+publish = false
+readme = "README.md"
+description = "Spelling to reconstructed phonetic spelling (IPA) engine for Wurda"
+keywords = ["ipa", "pronunciation", "proto-germanic", "old-norse", "linguistics"]
+categories = ["text-processing", "internationalization", "wasm"]
+exclude = [".github/*", "docs/*"]
+
+[features]
+default = []
+authoring = ["dep:toml", "dep:serde_json", "dep:jsonschema"]
+
+[dependencies]
+jsonschema = { workspace = true, optional = true }
+postcard.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, optional = true }
+sha2.workspace = true
+toml = { workspace = true, optional = true }
+unicode-normalization.workspace = true
+wurda-alphabet.workspace = true
+
+[build-dependencies]
+jsonschema.workspace = true
+postcard.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+toml.workspace = true
+unicode-normalization.workspace = true
+wurda-alphabet.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

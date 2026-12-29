@@ -1,0 +1,125 @@
+format_version = 1
+
+[[source]]
+id = "ipa-handbook-1999"
+title = "Handbook of the International Phonetic Association: A Guide to the Use of the International Phonetic Alphabet"
+authors = ["International Phonetic Association"]
+year = 1999
+publisher = "Cambridge University Press"
+reference = "International Phonetic Association, Handbook of the International Phonetic Association, Cambridge University Press, 1999"
+
+[[source]]
+id = "wiktionary-gem-pro"
+title = "Proto-Germanic language"
+publisher = "Wiktionary"
+url = "https://en.wiktionary.org/wiki/Category:Proto-Germanic_language"
+reference = "Wiktionary, Proto-Germanic entries, https://en.wiktionary.org/wiki/Category:Proto-Germanic_language (accessed 2026-10-01)"
+
+[[source]]
+id = "ringe-2017"
+title = "From Proto-Indo-European to Proto-Germanic"
+authors = ["Don Ringe"]
+year = 2017
+publisher = "Oxford University Press"
+reference = "Don Ringe, From Proto-Indo-European to Proto-Germanic, 2nd ed., Oxford University Press, 2017"
+
+[[source]]
+id = "kroonen-2013"
+title = "Etymological Dictionary of Proto-Germanic"
+authors = ["Guus Kroonen"]
+year = 2013
+publisher = "Brill"
+reference = "Guus Kroonen, Etymological Dictionary of Proto-Germanic, Brill, 2013"
+
+[[source]]
+id = "wiktionary-non"
+title = "Old Norse language"
+publisher = "Wiktionary"
+url = "https://en.wiktionary.org/wiki/Category:Old_Norse_language"
+reference = "Wiktionary, Old Norse entries, https://en.wiktionary.org/wiki/Category:Old_Norse_language (accessed 2026-10-30)"
+
+[[source]]
+id = "gordon-1957"
+title = "An Introduction to Old Norse"
+authors = ["E. V. Gordon"]
+year = 1957
+publisher = "Oxford University Press"
+reference = "E. V. Gordon, An Introduction to Old Norse, 2nd ed. rev. A. R. Taylor, Oxford University Press, 1957"
+
+[[source]]
+id = "noreen-1923"
+title = "Altisländische und altnorwegische Grammatik"
+authors = ["Adolf Noreen"]
+year = 1923
+publisher = "Max Niemeyer"
+reference = "Adolf Noreen, Altisländische und altnorwegische Grammatik, 4th ed., Max Niemeyer, Halle, 1923"
+
+[[source]]
+id = "wiktionary-got"
+title = "Gothic language"
+publisher = "Wiktionary"
+url = "https://en.wiktionary.org/wiki/Category:Gothic_language"
+reference = "Wiktionary, Gothic entries, https://en.wiktionary.org/wiki/Category:Gothic_language (accessed 2026-10-30)"
+
+[[source]]
+id = "braune-heidermanns-2004"
+title = "Gotische Grammatik"
+authors = ["Wilhelm Braune", "Frank Heidermanns"]
+year = 2004
+publisher = "Max Niemeyer"
+reference = "Wilhelm Braune, Gotische Grammatik, 20th ed. rev. Frank Heidermanns, Max Niemeyer, Tübingen, 2004"
+
+[[source]]
+id = "wright-1910"
+title = "Grammar of the Gothic Language"
+authors = ["Joseph Wright"]
+year = 1910
+publisher = "Oxford University Press"
+reference = "Joseph Wright, Grammar of the Gothic Language, Oxford University Press, 1910"
+
+[[source]]
+id = "wiktionary-ang"
+title = "Old English language"
+publisher = "Wiktionary"
+url = "https://en.wiktionary.org/wiki/Category:Old_English_language"
+reference = "Wiktionary, Old English entries, https://en.wiktionary.org/wiki/Category:Old_English_language (accessed 2026-10-30)"
+
+[[source]]
+id = "campbell-1959"
+title = "Old English Grammar"
+authors = ["Alistair Campbell"]
+year = 1959
+publisher = "Oxford University Press"
+reference = "Alistair Campbell, Old English Grammar, Oxford University Press, 1959"
+
+[[source]]
+id = "hogg-1992"
+title = "A Grammar of Old English, Volume 1: Phonology"
+authors = ["Richard M. Hogg"]
+year = 1992
+publisher = "Blackwell"
+reference = "Richard M. Hogg, A Grammar of Old English, Vol. 1: Phonology, Blackwell, 1992"
+
+[[source]]
+id = "wiktionary-ofs"
+title = "Old Frisian language"
+publisher = "Wiktionary"
+url = "https://en.wiktionary.org/wiki/Category:Old_Frisian_language"
+reference = "Wiktionary, Old Frisian entries, https://en.wiktionary.org/wiki/Category:Old_Frisian_language (accessed 2026-10-30)"
+
+[[source]]
+id = "bremmer-2009"
+title = "An Introduction to Old Frisian"
+authors = ["Rolf H. Bremmer Jr."]
+year = 2009
+publisher = "John Benjamins"
+reference = "Rolf H. Bremmer Jr., An Introduction to Old Frisian, John Benjamins, 2009"
+
+[[source]]
+id = "richthofen-1840"
+title = "Altfriesisches Wörterbuch"
+authors = ["Karl von Richthofen"]
+year = 1840
+publisher = "Dieterich"
+url = "https://archive.org/details/b22007787"
+reference = "Karl von Richthofen, Altfriesisches Wörterbuch, Göttingen, 1840"

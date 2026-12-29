@@ -1,0 +1,223 @@
+format_version = 1
+language = "gem-pro"
+phonology_profile = "gem-pro.wiktionary"
+version = "1.0.0"
+period_note = "Reconstructed Proto-Germanic following Ringe (2017), Kroonen (2013), and Wiktionary"
+sources = ["wiktionary-gem-pro", "ringe-2017", "kroonen-2013"]
+
+[defaults]
+length_long_mark = "ː"
+length_overlong_mark = "ːː"
+nasal_mark = "\u0303"
+
+[[defaults.default_ipa]]
+sound = "a"
+ipa = "ɑ"
+note = "Proto-Germanic low vowel is reconstructed as back ɑ following Ringe (2017) and Wiktionary"
+sources = ["wiktionary-gem-pro", "ringe-2017"]
+
+[[defaults.default_ipa]]
+sound = "g"
+ipa = "ɡ"
+note = "IPA script g"
+sources = ["ipa-handbook-1999"]
+
+[[defaults.default_ipa]]
+sound = "f"
+ipa = "ɸ"
+note = "Proto-Germanic f is reconstructed as bilabial ɸ following Ringe (2017) and Wiktionary"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+
+[[defaults.default_ipa]]
+sound = "o"
+length = "long"
+ipa = "ɔː"
+note = "Long o is reconstructed as open-mid back rounded ɔː following Wiktionary"
+sources = ["wiktionary-gem-pro"]
+
+[[defaults.default_ipa]]
+sound = "o"
+length = "overlong"
+ipa = "ɔːː"
+note = "Overlong o is reconstructed as ɔːː following Wiktionary"
+sources = ["wiktionary-gem-pro"]
+
+[[defaults.default_ipa]]
+sound = "ɛ"
+length = "long"
+ipa = "ɛː"
+note = "Long e1 is reconstructed as open-mid front ɛː following Ringe (2017) and Wiktionary"
+sources = ["wiktionary-gem-pro", "ringe-2017"]
+
+[[defaults.default_ipa]]
+sound = "kʷ"
+ipa = "kʷ"
+note = "Labiovelar voiceless stop following Ringe (2017) and Wiktionary"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+
+[[defaults.default_ipa]]
+sound = "gʷ"
+ipa = "ɡʷ"
+note = "Labiovelar voiced stop using IPA script g following Ringe (2017) and Wiktionary"
+sources = ["ringe-2017", "wiktionary-gem-pro", "ipa-handbook-1999"]
+
+[[defaults.default_ipa]]
+sound = "xʷ"
+ipa = "xʷ"
+note = "Labiovelar voiceless fricative following Ringe (2017) and Wiktionary"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+
+# Diphthongs (merging short vowel + short high vowel).
+
+[[sound_rule]]
+id = "gem.diphthong-ai"
+note = "ai is reconstructed as diphthong ɑi̯ following Ringe (2017) and Wiktionary"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "a", length = "short", nasal = "no" }, { sound = "i", length = "short", nasal = "no" }]
+action = { merge = { ipa = "ɑi̯", class = "vowel", diphthong = true } }
+
+[[sound_rule]]
+id = "gem.diphthong-au"
+note = "au is reconstructed as diphthong ɑu̯ following Ringe (2017) and Wiktionary"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "a", length = "short", nasal = "no" }, { sound = "u", length = "short", nasal = "no" }]
+action = { merge = { ipa = "ɑu̯", class = "vowel", diphthong = true } }
+
+[[sound_rule]]
+id = "gem.diphthong-oou"
+note = "ōu is reconstructed as diphthong ɔːu̯ following Ringe (2017) and Wiktionary"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "o", length = "long", nasal = "no" }, { sound = "u", length = "short", nasal = "no" }]
+action = { merge = { ipa = "ɔːu̯", class = "vowel", features = { length = "long" }, diphthong = true } }
+
+[[sound_rule]]
+id = "gem.diphthong-eu"
+note = "eu is reconstructed as diphthong eu̯ following Ringe (2017) and Wiktionary"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "e", length = "short", nasal = "no" }, { sound = "u", length = "short", nasal = "no" }]
+action = { merge = { ipa = "eu̯", class = "vowel", diphthong = true } }
+
+[[sound_rule]]
+id = "gem.diphthong-iu"
+note = "iu is reconstructed as diphthong iu̯ following Ringe (2017) and Wiktionary"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "i", length = "short", nasal = "no" }, { sound = "u", length = "short", nasal = "no" }]
+action = { merge = { ipa = "iu̯", class = "vowel", diphthong = true } }
+
+# Nasal assimilation before velars and labiovelars.
+
+[[sound_rule]]
+id = "gem.n-velar"
+note = "n before a velar or labiovelar consonant is reconstructed as velar nasal ŋ following Ringe (2017)"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "n", length = "short" }]
+right = [{ sound = ["k", "g", "kʷ", "gʷ"] }]
+action = { set_ipa = { ipa = "ŋ", features = { place = "velar" } } }
+
+# Voiced obstruent fricative allophones (b -> β, d -> ð, g -> ɣ).
+# Stops remain after homorganic nasals (mb, nd, ŋg), when geminate, and initially for b and d.
+# Settled convention: initial g is soft fricative ɣ following Ringe (2017) and Wiktionary.
+
+[[sound_rule]]
+id = "gem.g-after-nasal"
+note = "g after velar nasal ŋ stays stop ɡ following Ringe (2017)"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "g", length = "short" }]
+left = [{ sound = "ŋ" }]
+action = { set_ipa = { ipa = "ɡ", features = { manner = "stop" } } }
+
+[[sound_rule]]
+id = "gem.g-fricative"
+note = "non-geminate g is reconstructed as fricative ɣ except after ŋ following Ringe (2017)"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "g", length = "short" }]
+left = [{ not_sound = ["ŋ"] }]
+action = { set_ipa = { ipa = "ɣ", features = { manner = "fricative" } } }
+
+[[sound_rule]]
+id = "gem.g-initial"
+note = "initial g is reconstructed as soft fricative ɣ following Ringe (2017) and Wiktionary"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "g", length = "short" }]
+left = [{ boundary = "#" }]
+action = { set_ipa = { ipa = "ɣ", features = { manner = "fricative" } } }
+
+[[sound_rule]]
+id = "gem.g-element-initial"
+note = "g at the start of a compound element is reconstructed as soft fricative ɣ following Ringe (2017)"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "g", length = "short" }]
+left = [{ boundary = "+" }]
+action = { set_ipa = { ipa = "ɣ", features = { manner = "fricative" } } }
+
+[[sound_rule]]
+id = "gem.b-fricative-non-initial"
+note = "non-geminate b is reconstructed as fricative β except initially and after m following Ringe (2017)"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "b", length = "short" }]
+left = [{ not_boundary = true, not_sound = ["m"] }]
+action = { set_ipa = { ipa = "β", features = { manner = "fricative" } } }
+
+[[sound_rule]]
+id = "gem.d-fricative-non-initial"
+note = "non-geminate d is reconstructed as fricative ð except initially and after n, l, z, or d following Ringe (2017)"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "d", length = "short" }]
+left = [{ not_boundary = true, not_sound = ["n", "l", "z", "d"] }]
+action = { set_ipa = { ipa = "ð", features = { manner = "fricative", place = "dental" } } }
+
+[syllables]
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+mark_boundaries = true
+split_geminates = true
+allowed_onsets = [
+    ["p", "r"], ["p", "l"],
+    ["t", "r"], ["t", "w"],
+    ["k", "r"], ["k", "l"], ["k", "w"],
+    ["b", "r"], ["b", "l"],
+    ["d", "r"], ["d", "w"],
+    ["g", "r"], ["g", "l"], ["g", "w"],
+    ["f", "r"], ["f", "l"],
+    ["θ", "r"], ["θ", "w"],
+    ["x", "r"], ["x", "l"], ["x", "n"], ["x", "w"],
+]
+
+[stress]
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+default_note = "primary stress is placed on the first syllable following Ringe (2017)"
+mark_monosyllable = false
+mark_secondary_in_compounds = true
+compound_note = "secondary stress is placed on the first syllable of a later compound element following Ringe (2017)"
+compound_sources = ["ringe-2017"]
+
+[[stress.unstressed_prefixes]]
+id = "gem.prefix-ga"
+prefix = "ga"
+min_remaining_syllables = 1
+only_with_boundary = true
+note = "prefix ga- is unstressed before a compound boundary following Ringe (2017)"
+sources = ["ringe-2017"]
+
+[[stress.unstressed_prefixes]]
+id = "gem.prefix-bi"
+prefix = "bi"
+min_remaining_syllables = 1
+only_with_boundary = true
+note = "prefix bi- is unstressed before a compound boundary following Ringe (2017)"
+sources = ["ringe-2017"]
+
+[[stress.unstressed_prefixes]]
+id = "gem.prefix-uz"
+prefix = "uz"
+min_remaining_syllables = 1
+only_with_boundary = true
+note = "prefix uz- is unstressed before a compound boundary following Ringe (2017)"
+sources = ["ringe-2017"]
+
+[[stress.unstressed_prefixes]]
+id = "gem.prefix-fra"
+prefix = "fra"
+min_remaining_syllables = 1
+only_with_boundary = true
+note = "prefix fra- is unstressed before a compound boundary following Ringe (2017)"
+sources = ["ringe-2017"]
