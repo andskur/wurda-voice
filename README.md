@@ -5,7 +5,7 @@ Pronunciation and offline speech engine for Wurda.
 This workspace holds two crates:
 
 - `wurda-pronounce`: spelling to reconstructed phonetic spelling (IPA) by cited rules, for Proto-Germanic, Old Norse, Gothic, Old English, and Old Frisian.
-- `wurda-speak`: phonetic spelling to mono speech samples and WAV output offline (scaffolded here; synthesis runtime follows in a later change).
+- `wurda-speak`: phonetic spelling to mono speech samples and WAV output offline (via Kokoro 82M `em_alex` + WavLM 6-layer kNN-VC).
 
 Every pronunciation is labelled `reconstructed`, because no recordings of these languages exist.
 

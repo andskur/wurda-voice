@@ -1,5 +1,5 @@
 # wurda-speak
 
-Offline speech synthesis from phonetic spelling (IPA) to mono audio samples and WAV output.
+Offline speech synthesis from phonetic spelling (IPA) to mono 16 kHz audio samples and 16-bit PCM WAV output using Kokoro 82M 1.0 (`em_alex`) and kNN-VC (`thor5`).
 
-This crate is currently a scaffold. Model loading and synthesis will be added in a separate change.
+Build offline with an existing ONNX Runtime static library by setting `ORT_LIB_PATH` (and disabling `download-binaries`). Distribute ONNX Runtime's MIT and third-party notices alongside prebuilt binaries that link it.

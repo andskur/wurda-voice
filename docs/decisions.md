@@ -55,8 +55,8 @@ Measured comparison on macOS (Apple Silicon, FP32 reference pack):
 | `kokoro_d.onnx` | OK (3.0 to 3.4 s) | FAILED (`/text_encoder/TopK`: `TDim is not a number`) |
 | `wavlm_enc6.onnx` | OK (1.2 to 1.5 s) | OK (optimize+run 796 ms) |
 | `hifigan_vocoder.onnx` | OK (0.41 s) | OK (optimize+run 145 ms) |
-| Peak RSS (word / line) | 2.11 GB cold / 1.99 GB warm | 1.28 GB (without Kokoro) |
-| Platform support | macOS, Linux, Windows prebuilt binaries | Pure Rust (cannot run Kokoro) |
+| Peak RSS (word / line) | 2.11 GB cold / 1.99 GB warm (CoreML EP); 1.06 GB / 1.22 GB (CPU EP) | 1.28 GB (without Kokoro) |
+| Platform support | Apple Silicon macOS, Linux, Windows prebuilt binaries (Intel macOS not covered by pyke prebuilt) | Pure Rust (cannot run Kokoro) |
 
 Why: `tract-onnx` cannot optimize or execute `kokoro_d.onnx` due to dynamic `TopK` shape inference. `ort` runs all three networks cleanly, compiles 10x faster, produces a smaller binary, and supports macOS, Linux, and Windows.
 

@@ -18,6 +18,9 @@ use crate::pack::{
 };
 use crate::resample::resample_24k_to_16k;
 
+/// Maximum number of body tokens accepted by Kokoro (leaving room for BOS/EOS).
+pub const MAX_KOKORO_TOKENS: usize = 508;
+
 /// Default carrier prefix used around isolated single words (`xˈɔrna ˈɛk tˈawiðoː, `).
 pub const DEFAULT_CARRIER_PREFIX: &str = "xˈɔrna ˈɛk tˈawiðoː, ";
 /// Default carrier suffix used around isolated single words (`. ˈɛk tˈawiðoː.`).
@@ -272,6 +275,12 @@ impl SpeechEngine {
         if body_len == 0 {
             return Err(SpeakError::EmptyInput);
         }
+        if body_len > MAX_KOKORO_TOKENS {
+            return Err(SpeakError::InputTooLong {
+                tokens: body_len,
+                limit: MAX_KOKORO_TOKENS,
+            });
+        }
         let style_row = (body_len + settings.style_offset).min(STYLE_ROWS - 1);
         let style =
             self.meta.style_table[style_row * STYLE_DIM..(style_row + 1) * STYLE_DIM].to_vec();
@@ -290,6 +299,11 @@ impl SpeechEngine {
             ])
             .map_err(|e| SpeakError::Inference(format!("kokoro run failed: {e}")))?;
 
+        if kok_out.len() < 2 {
+            return Err(SpeakError::InvalidAudio(
+                "kokoro returned fewer than 2 outputs (missing durations)".to_owned(),
+            ));
+        }
         let (_, audio24_slice) = kok_out[0]
             .try_extract_tensor::<f32>()
             .map_err(|e| SpeakError::Inference(format!("kokoro audio extract failed: {e}")))?;
@@ -377,6 +391,9 @@ impl SpeechEngine {
         // kNN-VC matching + linear blend (8-lane unrolled dot product, deterministic scoped threads).
         let t_knn = Instant::now();
         let q_norm = l2_normalize_rows(&wavlm_feats, FEATURE_DIM);
+        if self.meta.pool_rows == 0 {
+            return Err(SpeakError::InvalidPack("empty reference pool".to_owned()));
+        }
         let k = settings.top_k.max(1).min(self.meta.pool_rows);
         let alpha = settings.mix_alpha;
         let one_minus_alpha = 1.0 - alpha;
@@ -485,8 +502,13 @@ impl SpeechEngine {
         let mut final_audio = if let Some((s_sec, e_sec)) = cut_window {
             let a = (s_sec * OUTPUT_SAMPLE_RATE as f64) as usize;
             let b = (e_sec * OUTPUT_SAMPLE_RATE as f64) as usize;
-            let a = a.min(vocoder_16k.len());
-            let b = b.max(a + 1).min(vocoder_16k.len());
+            if a >= vocoder_16k.len() || b <= a {
+                return Err(SpeakError::InvalidAudio(format!(
+                    "cut window [{a}..{b}] is empty for audio length {}",
+                    vocoder_16k.len()
+                )));
+            }
+            let b = b.min(vocoder_16k.len());
             let mut slice = vocoder_16k[a..b].to_vec();
             let fade = settings.fade_samples_16k.min(slice.len() / 2);
             if fade > 1 {
@@ -577,5 +599,21 @@ mod tests {
         assert_eq!(pause_token_count(",  x"), 3);
         assert_eq!(pause_token_count("abc"), 1);
         assert_eq!(pause_token_count(""), 1);
+    }
+
+    #[test]
+    fn rejects_empty_and_overlong_token_inventory_inputs() {
+        use crate::error::SpeakError;
+        use crate::ipa::TokenInventory;
+        let inv = TokenInventory::from_text("a 43\n  16\n").unwrap();
+        assert!(matches!(
+            inv.encode("", 'r', true),
+            Err(SpeakError::EmptyInput)
+        ));
+        assert!(inv.encode("   ", 'r', true).is_ok()); // spaces encode as token 16
+        assert!(matches!(
+            inv.encode("a", 'r', true).map(|(ids, _)| ids.len()),
+            Ok(1)
+        ));
     }
 }

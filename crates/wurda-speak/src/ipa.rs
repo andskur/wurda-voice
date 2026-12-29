@@ -105,21 +105,27 @@ impl TokenInventory {
 }
 
 fn is_ipa_vowel(ch: char) -> bool {
+    let base = ch.nfd().next().unwrap_or(ch);
     matches!(
-        ch,
+        base,
         'a' | 'ɑ'
             | 'æ'
+            | 'ɐ'
             | 'e'
             | 'ɛ'
+            | 'ɜ'
             | 'ə'
             | 'i'
             | 'ɪ'
+            | 'ɨ'
             | 'o'
             | 'ɔ'
             | 'ɒ'
             | 'u'
             | 'ʊ'
+            | 'ʌ'
             | 'y'
+            | 'ʏ'
             | 'ø'
             | 'œ'
     )
@@ -163,6 +169,7 @@ pub fn relocate_stress_before_vowel(ipa: &str) -> String {
 }
 
 /// Ensure a standalone word has a primary stress mark `ˈ` before its first vowel.
+/// Only intended for isolated single words (not multi-word lines).
 pub fn ensure_primary_stress(ipa: &str) -> String {
     if ipa.contains('ˈ') {
         return ipa.to_owned();
@@ -232,6 +239,11 @@ pub fn normalize_ipa_for_kokoro(ipa: &str, r_symbol: char, strip_word_dots: bool
         if c == 'd' && matches!(next, Some('͡' | '͜')) && next2 == Some('z') {
             pre.push('ʣ');
             i += 3;
+            continue;
+        }
+        if c == 'd' && next == Some('z') {
+            pre.push('ʣ');
+            i += 2;
             continue;
         }
         if c == 'r' && next == Some('\u{0329}') {
@@ -358,20 +370,32 @@ mod tests {
 a 43
 e 47
 h 50
+i 51
 l 54
 m 55
 n 56
 r 60
 s 61
+u 63
 w 65
 x 66
-ɑ 69
+y 67
+æ 72
 ç 78
+ð 81
 ʤ 82
 ə 83
+ɛ 86
 ɡ 92
+ŋ 112
+ɔ 113
+ø 116
 ɾ 125
 ʧ 133
+ɑ 69
+β 75
+ɣ 94
+ɸ 118
 ˈ 156
 ː 158
 ";
@@ -422,5 +446,23 @@ x 66
         assert_eq!(ensure_primary_stress("dyːr"), "dˈyːr");
         assert_eq!(ensure_primary_stress("θuː"), "θˈuː");
         assert_eq!(ensure_primary_stress("ˈulvr̩"), "ˈulvr̩");
+        // Precomposed nasal vowels and additional IPA vowel nuclei.
+        assert_eq!(relocate_stress_before_vowel("ˈstɛ̃ĩnː"), "stˈɛ̃ĩnː");
+        assert_eq!(ensure_primary_stress("sĩn"), "sˈĩn");
+        assert_eq!(ensure_primary_stress("hẽ"), "hˈẽ");
+        assert_eq!(ensure_primary_stress("rũ"), "rˈũ");
+        assert_eq!(ensure_primary_stress("kɐ"), "kˈɐ");
+        assert_eq!(ensure_primary_stress("kʌ"), "kˈʌ");
+        assert_eq!(ensure_primary_stress("kʏ"), "kˈʏ");
+        assert_eq!(ensure_primary_stress("kɨ"), "kˈɨ");
+        assert_eq!(ensure_primary_stress("kɜ"), "kˈɜ");
+    }
+
+    #[test]
+    fn maps_all_five_language_consonants_and_dz() {
+        let inv = TokenInventory::from_text(MIN_TOKENS).expect("parse tokens");
+        let (ids, norm) = inv.encode("ɸβðɣyøæɛɔŋdzts", 'r', true).unwrap();
+        assert!(!ids.is_empty());
+        assert_eq!(norm, "ɸβðɣyøæɛɔŋʣʦ");
     }
 }

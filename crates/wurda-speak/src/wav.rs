@@ -12,7 +12,9 @@ pub fn encode_wav_i16(samples: &[f32], sample_rate: u32) -> Result<Vec<u8>, Spea
             "cannot encode empty waveform".to_owned(),
         ));
     }
-    let data_bytes = (samples.len() as u32)
+    let len_u32 = u32::try_from(samples.len())
+        .map_err(|_| SpeakError::InvalidAudio("waveform exceeds WAV size limit".to_owned()))?;
+    let data_bytes = len_u32
         .checked_mul(2)
         .ok_or_else(|| SpeakError::InvalidAudio("waveform exceeds WAV size limit".to_owned()))?;
     let riff_size = 36u32
@@ -45,7 +47,7 @@ pub fn encode_wav_i16(samples: &[f32], sample_rate: u32) -> Result<Vec<u8>, Spea
             ));
         }
         let clamped = s.clamp(-1.0, 1.0);
-        let q = (clamped * 32767.0) as i16;
+        let q = (clamped * 32767.0).round() as i16;
         out.extend_from_slice(&q.to_le_bytes());
     }
     Ok(out)
@@ -61,4 +63,23 @@ pub fn write_wav_i16(path: &Path, samples: &[f32], sample_rate: u32) -> Result<(
     }
     fs::write(path, bytes)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encodes_valid_mono_16bit_wav_with_rounding() {
+        let wav = encode_wav_i16(&[0.0, 0.5, -0.5, 1.0, -1.0], 16_000).unwrap();
+        assert_eq!(&wav[0..4], b"RIFF");
+        assert_eq!(&wav[8..12], b"WAVE");
+        assert_eq!(&wav[36..40], b"data");
+        let data_len = u32::from_le_bytes(wav[40..44].try_into().unwrap());
+        assert_eq!(data_len, 10);
+        let s1 = i16::from_le_bytes(wav[46..48].try_into().unwrap());
+        assert_eq!(s1, (0.5f32 * 32767.0).round() as i16);
+        assert!(encode_wav_i16(&[], 16_000).is_err());
+        assert!(encode_wav_i16(&[f32::NAN], 16_000).is_err());
+    }
 }

@@ -4,6 +4,7 @@
 //! Synthesizes mono 16 kHz audio via Kokoro 82M 1.0 + kNN-VC (`thor5`).
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 mod engine;
 mod error;

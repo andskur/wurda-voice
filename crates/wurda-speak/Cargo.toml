@@ -13,9 +13,10 @@ keywords = ["speech", "tts", "ipa", "audio", "linguistics"]
 categories = ["multimedia::audio", "text-processing"]
 
 [dependencies]
-ort = { version = "2.0.0-rc.15", default-features = true, features = ["download-binaries", "copy-dylibs"] }
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "api-31", "download-binaries", "tls-native", "copy-dylibs"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 thiserror = "2"
 unicode-normalization = { workspace = true }
 

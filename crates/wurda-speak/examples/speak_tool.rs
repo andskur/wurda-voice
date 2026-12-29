@@ -90,7 +90,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let overrides = PackOverrides {
         vocoder_path: vocoder_override,
+        vocoder_sha256: None,
         pool_path: pool_override,
+        pool_sha256: None,
         pool_is_f16,
     };
 
@@ -101,6 +103,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         t_load.elapsed().as_secs_f64() * 1000.0,
         engine.meta().pool_rows
     );
+    eprintln!("Notice: {}", engine.meta().manifest.notice);
+    eprintln!("Speaker: {}", engine.meta().manifest.speaker);
 
     let raw = fs::read_to_string(&jobs_path)?;
     let mut results = Vec::new();

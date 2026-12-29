@@ -4,14 +4,24 @@ use thiserror::Error;
 
 /// Errors returned while loading a voice pack or synthesizing audio from IPA.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum SpeakError {
     /// The input IPA string contains a symbol outside the voice model's known inventory.
     #[error("unsupported IPA symbol '{symbol}' at byte {index} (not in voice token inventory)")]
     UnsupportedSymbol {
         /// The unmapped symbol or character.
         symbol: String,
-        /// Byte offset inside the input IPA string.
+        /// Byte offset inside the normalized input IPA string.
         index: usize,
+    },
+
+    /// The input IPA string exceeds the voice model's token context limit.
+    #[error("input length ({tokens} tokens) exceeds model limit of {limit} tokens")]
+    InputTooLong {
+        /// Encoded token count (including carrier tokens when speaking a single word).
+        tokens: usize,
+        /// Maximum permitted body token count.
+        limit: usize,
     },
 
     /// The input IPA string was empty or contained no speakable tokens.
