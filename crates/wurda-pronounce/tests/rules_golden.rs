@@ -55,9 +55,9 @@ fn gothic_settled_choices_and_rules() {
     assert_ipa("got", "aggilus", "ˈaŋɡilus");
     assert_ipa("got", "ahtau", "ˈahtɔː");
     assert_ipa("got", "af", "af");
-    assert_ipa("got", "paida", "ˈpɛːda");
+    assert_ipa("got", "paida", "ˈpɛːða");
     assert_ipa("got", "guma", "ˈɡuma");
-    assert_ipa("got", "þiuda", "ˈθiuda");
+    assert_ipa("got", "þiuda", "ˈθiu̯ða");
 }
 
 #[test]
