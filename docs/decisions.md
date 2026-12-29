@@ -76,10 +76,19 @@ Why:
   - Remaining end-to-end difference: pure-Rust windowed-sinc 24 kHz to 16 kHz resampler vs Python `soxr` (`cos = 0.99974` / `0.99968`).
   - Repeatability (`A -> B -> A` on final settings, same machine): bit-identical WAV SHA-256 (`fa8ee3141d79b1254b582475a4154928a6e5dab8330fa38500f4ea52bafae714`).
   - Valid deterministic FP32 vs half-size (`thorsten_pool_f16.bin` + `hifigan_vocoder_f16.onnx`, 20 pairs): median waveform `cos = 0.999999` (min `0.972708` on `ofs` `thū`, max `1.000000`).
+  - Why `thū` scored `0.972708` while all other 19 pairs were `>= 0.999567`: testing each component separately showed `pool32 + voc16` gave `wav_cos = 0.999962` with zero changed top-4 neighbors, while `pool16 + voc32` gave `wav_cos = 0.972623` (`blended_cos = 0.999948`) because one single frame right after the word window (frame 80, word window `63..78`, inside HiFi-GAN's convolutional receptive field) flipped a nearly tied kNN-VC neighbor under f16 quantization, shifting the phase on the tail of short `uː`.
 
-## Single-word tuning and stage timings
+## Single-word tuning, full-pause cut fix, and stage timings
 
-Decision: `SpeakSettings::default()` uses `speed = 0.85`, `r_symbol = 'r'`, `mix_alpha = 0.50`, `cut_pause_fraction = 0.40`, with stress marks moved immediately before the first vowel of each syllable and `ˈ` ensured on standalone monosyllables.
+Decision: `SpeakSettings::default()` uses `speed = 0.85`, `r_symbol = 'r'`, `mix_alpha = 0.50`, `cut_pause_fraction = 0.35` over the full trailing pause (leading punctuation and whitespace tokens of `carrier_suffix`, for example `". "`), with stress marks moved immediately before the first vowel of each syllable and `ˈ` ensured on standalone monosyllables.
+
+Why the cut fix was needed:
+- Previously `cut_window` measured only the single `'.'` token (`25 ms` median) instead of the full `". "` pause (`75 ms` median). At `0.40 * dot` (`10 ms`), the `270`-sample (`16.9 ms`) final fade started `6.9 ms` before word end, cutting into the end of short words like `dýr` (`0.223 s`, pre-fade RMS ratio `0.339`).
+- Across all 50 words, measuring `cut_pause_fraction` over the full `". "` pause gave:
+  - `0.35 * full_pause` (~26 ms after word end on a 75 ms pause): `med_pre = 0.050`, `max_pre = 0.226`, `med_tail = 0.061`, `0/50` leaking next carrier word, `dýr` pre-fade ratio `0.168`.
+  - `0.50 * full_pause`: `6/50` leaking (`max_tail = 0.439`).
+  - `0.55 * full_pause`: `18/50` leaking (`max_tail = 0.512`).
+- `0.35 * full_pause` keeps the entire `16.9 ms` fade after word end without leaking the next carrier word.
 
 50-word tuning sweep (Allosaurus/panphon weighted feature edit distance, rough guide only):
 - `cut_040` (`cut = 0.40`): avg WED `4.2158` (short/mono `4.1459`) -- selected

@@ -36,7 +36,8 @@ pub struct SpeakSettings {
     pub mix_alpha: f32,
     /// Number of nearest reference frames averaged (`4`).
     pub top_k: usize,
-    /// Fraction of the post-word pause included when cutting a single word (`0.40`).
+    /// Fraction of the full post-word pause (trailing punctuation and whitespace
+    /// tokens of `carrier_suffix`) included when cutting a single word (`0.35`).
     pub cut_pause_fraction: f64,
     /// Samples before word start kept at 24 kHz (`900`).
     pub lead_pad_24k: usize,
@@ -60,7 +61,7 @@ impl Default for SpeakSettings {
             r_symbol: 'r',
             mix_alpha: 0.5,
             top_k: 4,
-            cut_pause_fraction: 0.40,
+            cut_pause_fraction: 0.35,
             lead_pad_24k: 900,
             fade_samples_16k: 270,
             peak_target: 0.85,
@@ -251,7 +252,7 @@ impl SpeechEngine {
             .meta
             .tokens
             .encode(&word_input, settings.r_symbol, true)?;
-        let (suffix_ids, _suffix_str) = if as_single_word {
+        let (suffix_ids, suffix_str) = if as_single_word {
             self.meta
                 .tokens
                 .encode(&settings.carrier_suffix, settings.r_symbol, false)?
@@ -332,7 +333,8 @@ impl SpeechEngine {
             }
             let lead = (settings.lead_pad_24k as f64) / (KOKORO_SAMPLE_RATE as f64);
             let start_sec = (cum[b] - lead).max(0.0);
-            let end_sec = cum[e] + settings.cut_pause_fraction * (cum[e + 1] - cum[e]);
+            let pause_end = (e + pause_token_count(&suffix_str)).min(cum.len() - 1);
+            let end_sec = cum[e] + settings.cut_pause_fraction * (cum[pause_end] - cum[e]);
             Some((start_sec, end_sec))
         } else {
             None
@@ -550,5 +552,30 @@ impl SpeechEngine {
             },
             spoken,
         ))
+    }
+}
+
+/// Counts leading punctuation and whitespace tokens in a normalized carrier suffix
+/// so the post-word cut spans the full pause (for example `". "` -> 2 tokens),
+/// always returning at least 1.
+pub(crate) fn pause_token_count(carrier_suffix_normalized: &str) -> usize {
+    let count = carrier_suffix_normalized
+        .chars()
+        .take_while(|c| matches!(c, '.' | ',' | '!' | '?' | ';' | ':' | ' '))
+        .count();
+    count.max(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pause_token_count;
+
+    #[test]
+    fn counts_leading_pause_tokens_in_carrier_suffix() {
+        assert_eq!(pause_token_count(". ˈɛk tˈawiðoː."), 2);
+        assert_eq!(pause_token_count("."), 1);
+        assert_eq!(pause_token_count(",  x"), 3);
+        assert_eq!(pause_token_count("abc"), 1);
+        assert_eq!(pause_token_count(""), 1);
     }
 }
