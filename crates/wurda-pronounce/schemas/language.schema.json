@@ -182,6 +182,10 @@
           "minItems": 1,
           "items": { "type": "string", "minLength": 1 }
         },
+        "no_secondary_after_prefixes": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
         "unstressed_prefixes": {
           "type": "array",
           "items": {
@@ -202,6 +206,7 @@
                 "minItems": 1,
                 "items": { "type": "string", "enum": ["noun", "verb", "adjective", "adverb", "other"] }
               },
+              "keep_stressed": { "type": "boolean" },
               "note": { "type": "string", "minLength": 1 },
               "sources": {
                 "type": "array",

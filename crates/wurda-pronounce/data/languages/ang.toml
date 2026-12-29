@@ -144,6 +144,16 @@ match = [{ original = ["ċ", "c"] }, { original = "ġ" }]
 action = { merge = { ipa = "dʒ", class = "consonant", features = { place = "palatal", manner = "stop", voice = "yes" } } }
 
 [[sound_rule]]
+id = "ang.cg-velar-geminate"
+note = "undotted velar cg (in verified /ɡɡ/ stems like docga) is reconstructed as geminate velar stop ɡɡ following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992", "wiktionary-ang"]
+match = [{ original = "c" }, { original = "g" }]
+action = { replace = { segments = [
+    { sound = "g", ipa = "ɡ", class = "consonant", features = { place = "velar", manner = "stop", voice = "yes" } },
+    { sound = "g", ipa = "ɡ", class = "consonant", features = { place = "velar", manner = "stop", voice = "yes" } },
+] } }
+
+[[sound_rule]]
 id = "ang.sc-postalveolar"
 note = "sc and sċ are reconstructed as postalveolar fricative ʃ following Campbell (1959) and Hogg (1992)"
 sources = ["campbell-1959", "hogg-1992"]
@@ -193,7 +203,7 @@ note = "non-geminate g between a vowel and a voiced sound is reconstructed as ɣ
 sources = ["campbell-1959", "hogg-1992"]
 match = [{ sound = "g", length = "short" }]
 left = [{ class = "vowel" }]
-right = [{ voiced = true }]
+right = [{ voiced = true, not_sound = ["g"] }]
 action = { set_ipa = { ipa = "ɣ", features = { manner = "fricative" } } }
 
 [[sound_rule]]
@@ -249,15 +259,27 @@ mark_monosyllable = false
 mark_secondary_in_compounds = true
 compound_note = "secondary stress is placed on the first syllable of a later compound element following Campbell (1959)"
 compound_sources = ["campbell-1959"]
+no_secondary_after_prefixes = ["un"]
 
 [[stress.unstressed_prefixes]]
 id = "ang.prefix-ge"
 prefix = "ġe"
 min_remaining_syllables = 1
 only_with_boundary = false
-exclude_words = ["ġefan", "ġerela", "ġelagu", "ġemǣnelīċ", "ġemǣnsċipe"]
+exclude_words = ["ġefan", "ġerela", "ġelagu", "ġemǣnelīċ", "ġemǣnsċipe", "ġeorn", "ġeong", "ġeard", "ġeoguþ", "ġeolu", "ġēar", "ġeofon", "ġeond"]
 note = "prefix ġe- is unstressed when followed by a valid root onset following Campbell (1959) and Hogg (1992)"
 sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.prefix-un-voiceless"
+prefix = "un"
+min_remaining_syllables = 1
+only_with_boundary = false
+keep_stressed = true
+word_classes = ["noun", "adjective", "adverb"]
+exclude_words = ["under", "unnan", "unne", "unc", "uncer", "unor"]
+note = "nominal prefix un- keeps primary stress and blocks voicing of following f, s, and þ across the prefix boundary following Campbell (1959) and Wiktionary"
+sources = ["campbell-1959", "wiktionary-ang"]
 
 [[stress.unstressed_prefixes]]
 id = "ang.prefix-be"
@@ -266,6 +288,15 @@ min_remaining_syllables = 1
 only_with_boundary = true
 note = "prefix be- is unstressed before a compound boundary following Campbell (1959)"
 sources = ["campbell-1959"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.verb-prefix-fore"
+prefix = "fore"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix fore- is unstressed before a compound boundary following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]
 
 [[stress.unstressed_prefixes]]
 id = "ang.prefix-for"

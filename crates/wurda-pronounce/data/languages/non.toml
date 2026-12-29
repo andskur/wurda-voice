@@ -183,3 +183,24 @@ mark_monosyllable = false
 mark_secondary_in_compounds = true
 compound_note = "secondary stress is placed on the first syllable of a later compound element following Gordon (1957)"
 compound_sources = ["gordon-1957"]
+no_secondary_after_prefixes = ["ú", "ó"]
+
+[[stress.unstressed_prefixes]]
+id = "non.prefix-u-neg"
+prefix = "ú"
+min_remaining_syllables = 1
+only_with_boundary = false
+keep_stressed = true
+exclude_words = ["úfr", "úffúinn"]
+note = "negative prefix ú- keeps primary stress and blocks voicing of following f across the prefix boundary following Gordon (1957) and Noreen (1923)"
+sources = ["gordon-1957", "noreen-1923"]
+
+[[stress.unstressed_prefixes]]
+id = "non.prefix-o-neg"
+prefix = "ó"
+min_remaining_syllables = 1
+only_with_boundary = false
+keep_stressed = true
+exclude_words = ["óflunarmaðr"]
+note = "negative prefix ó- keeps primary stress and blocks voicing of following f across the prefix boundary following Gordon (1957) and Noreen (1923)"
+sources = ["gordon-1957", "noreen-1923"]

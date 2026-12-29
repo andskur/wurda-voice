@@ -371,6 +371,9 @@ pub struct UnstressedPrefixRule {
     /// If non-empty, rule applies only when the caller specifies one of these word classes.
     #[serde(default)]
     pub word_classes: Vec<WordClass>,
+    /// When `true`, inserts the prefix boundary to block voicing across `+` while keeping stress on the prefix.
+    #[serde(default)]
+    pub keep_stressed: bool,
     /// Plain short English explanation recorded in the trace.
     pub note: String,
     /// Registered source IDs supporting this rule.
@@ -392,6 +395,9 @@ pub struct StressConfig {
     pub compound_note: String,
     /// Registered source IDs supporting compound secondary stress.
     pub compound_sources: Vec<String>,
+    /// Stressed leading prefixes after which secondary stress `ˌ` is suppressed on the next element.
+    #[serde(default)]
+    pub no_secondary_after_prefixes: Vec<String>,
     /// Ordered unstressed prefix rules.
     #[serde(default)]
     pub unstressed_prefixes: Vec<UnstressedPrefixRule>,

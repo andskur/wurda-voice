@@ -70,6 +70,8 @@ struct SplitStats {
     stress_match: usize,
     prefix_verb_total: usize,
     prefix_verb_stress_match: usize,
+    prefix_nom_total: usize,
+    prefix_nom_stress_match: usize,
     bracket_total: usize,
     bracket_broad_match: usize,
     bracket_strict_match: usize,
@@ -301,6 +303,136 @@ fn apply_hint(
     (input, opts, is_prefix_verb)
 }
 
+fn is_prefix_nominal_hint(lang: &str, lemma: &str, hint: Option<&HintEntry>) -> bool {
+    let Some(h) = hint else {
+        return false;
+    };
+    if !matches!(h.pos.as_str(), "noun" | "adj") {
+        return false;
+    }
+    let clean = lemma.trim_start_matches('*').to_lowercase();
+    let has_split_prefix = h.split.as_deref().is_some_and(|sp| {
+        if let Some((first, _)) = sp.split_once('+') {
+            matches!(
+                (lang, first),
+                (
+                    "ang",
+                    "un" | "ā" | "be" | "for" | "fore" | "ġe" | "ge" | "on" | "tō"
+                ) | (
+                    "got",
+                    "ga" | "bi"
+                        | "fra"
+                        | "af"
+                        | "us"
+                        | "and"
+                        | "in"
+                        | "ana"
+                        | "at"
+                        | "dis"
+                        | "faur"
+                        | "faura"
+                        | "uf"
+                        | "ufar"
+                ) | (
+                    "gem-pro",
+                    "ga" | "bi" | "fra" | "af" | "uz" | "and" | "in" | "ana" | "furi" | "umbi"
+                ) | ("non", "ú" | "ó")
+            )
+        } else {
+            false
+        }
+    });
+    has_split_prefix
+        || matches!(lang, "ang") && clean.starts_with("un")
+        || matches!(lang, "got") && clean.starts_with("ga")
+}
+
+/// Exact IPA-to-Kokoro token mapper check (matches `wurda-speak::ipa` mapping).
+/// Returns Err(unmapped char) if any symbol cannot be mapped to Kokoro's inventory.
+fn check_kokoro_mappable(ipa: &str, kokoro_tokens: &BTreeSet<String>) -> Result<(), Vec<char>> {
+    let s: String = ipa
+        .nfc()
+        .collect::<String>()
+        .replace("t͡ʃ", "ʧ")
+        .replace("t͜ʃ", "ʧ")
+        .replace("tʃ", "ʧ")
+        .replace("d͡ʒ", "ʤ")
+        .replace("d͜ʒ", "ʤ")
+        .replace("dʒ", "ʤ")
+        .replace("t͡s", "ʦ")
+        .replace("t͜s", "ʦ")
+        .replace("ts", "ʦ")
+        .replace("d͡z", "ʣ")
+        .replace("d͜z", "ʣ")
+        .replace("r̩", "ər")
+        .replace("l̩", "əl")
+        .replace("n̩", "ən")
+        .replace("m̩", "əm")
+        .replace("r̥", "hr")
+        .replace("l̥", "hl")
+        .replace("n̥", "hn")
+        .replace("ʍ", "hw")
+        .replace("ɫ", "l")
+        .replace('g', "ɡ")
+        .replace('ɡ', "ɡ")
+        .replace('χ', "x")
+        .replace('r', "r")
+        .replace('ɾ', "ɾ")
+        .replace('ː', "ː")
+        .replace(':', "ː")
+        .replace('ˑ', "")
+        .replace('ʷ', "w");
+    let mut bad = Vec::new();
+    let chars: Vec<char> = s.nfd().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let ch = chars[i];
+        // Keep precomposed `ç` (Kokoro token 78) instead of splitting c + combining cedilla.
+        if ch == 'c' && chars.get(i + 1) == Some(&'\u{327}') {
+            i += 2;
+            continue;
+        }
+        if matches!(
+            ch,
+            '.' | '͡'
+                | '͜'
+                | '̯'
+                | 'ˠ'
+                | '\u{0329}'
+                | '\u{0325}'
+                | '\u{030a}'
+                | '\u{031d}'
+                | '\u{031e}'
+                | '\u{0320}'
+                | '\u{0304}'
+        ) {
+            i += 1;
+            continue;
+        }
+        let tok = ch.to_string();
+        if !kokoro_tokens.contains(&tok) {
+            bad.push(ch);
+        }
+        i += 1;
+    }
+    if bad.is_empty() { Ok(()) } else { Err(bad) }
+}
+
+fn load_kokoro_tokens(path: &Path) -> BTreeSet<String> {
+    let raw = fs::read_to_string(path).expect("failed to read kokoro_tokens.txt");
+    let mut out = BTreeSet::new();
+    for line in raw.lines() {
+        if let Some((sym, _)) = line.rsplit_once(' ') {
+            out.insert(if sym.is_empty() {
+                " ".to_owned()
+            } else {
+                sym.to_owned()
+            });
+        }
+    }
+    out
+}
+
 fn load_hints(
     hints_dir: &Path,
     lang: &str,
@@ -331,6 +463,7 @@ fn main() {
     let mut only_lang: Option<String> = None;
     let mut show_misses = 20usize;
     let mut pronounce_tsv: Option<PathBuf> = None;
+    let mut check_kokoro: Option<PathBuf> = None;
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -344,12 +477,15 @@ fn main() {
                 }
             }
             "--pronounce-tsv" => pronounce_tsv = args.next().map(PathBuf::from),
+            "--check-kokoro" => check_kokoro = args.next().map(PathBuf::from),
             other => {
                 eprintln!("unknown argument: {other}");
                 std::process::exit(2);
             }
         }
     }
+
+    let kokoro_tokens = check_kokoro.as_deref().map(load_kokoro_tokens);
 
     let pronouncer = Pronouncer::builtin();
 
@@ -461,9 +597,16 @@ fn main() {
             .unwrap_or_else(|e| panic!("failed to read {}: {e}", ids_path.display()));
 
         let mut wikt_ids = BTreeSet::new();
+        let mut wikt_by_id: BTreeMap<&str, &PronEntry> = BTreeMap::new();
         for e in &pron.entries {
             wikt_ids.insert(e.id.as_str());
+            wikt_by_id.insert(e.id.as_str(), e);
         }
+
+        let mut bad_mark_entries: Vec<(String, String)> = Vec::new();
+        let mut unmapped_kokoro_chars: BTreeMap<char, usize> = BTreeMap::new();
+        let mut kokoro_checked = 0usize;
+        let mut kokoro_failed = 0usize;
 
         let mut total_active = 0usize;
         let mut wikt_with_ipa = 0usize;
@@ -483,18 +626,50 @@ fn main() {
             total_active += 1;
             let id = cols[0];
             let lemma = cols[1];
-            if wikt_ids.contains(id) {
+            let hint_opt = hints_by_id.get(id);
+            let (input, opts, _) = apply_hint(lang, lemma, hint_opt);
+
+            let spoken_ipa_opt = if let Some(we) = wikt_by_id.get(id) {
                 wikt_with_ipa += 1;
-                continue;
-            }
-            let (input, opts, _) = apply_hint(lang, lemma, hints_by_id.get(id));
-            match pronouncer.pronounce_word_with_options(lang, &input, &opts) {
-                Ok(WordPronunciation::Pronounced(_)) => rule_pronounced += 1,
-                Ok(WordPronunciation::Undecided(uw)) => {
-                    rule_undecided += 1;
-                    *refusal_reasons.entry(uw.reason).or_default() += 1;
+                let var_strs: Vec<&str> = we.variants.iter().map(|v| v.ipa.as_str()).collect();
+                pronouncer
+                    .spoken_from_wiktionary(lang, &input, &we.ipa, &var_strs, &opts)
+                    .ok()
+                    .and_then(|sp| sp.ipa)
+            } else {
+                match pronouncer.pronounce_word_with_options(lang, &input, &opts) {
+                    Ok(WordPronunciation::Pronounced(pw)) => {
+                        rule_pronounced += 1;
+                        Some(pw.ipa)
+                    }
+                    Ok(WordPronunciation::Undecided(uw)) => {
+                        rule_undecided += 1;
+                        *refusal_reasons.entry(uw.reason).or_default() += 1;
+                        None
+                    }
+                    Err(_) => {
+                        rule_errors += 1;
+                        None
+                    }
                 }
-                Err(_) => rule_errors += 1,
+            };
+
+            if let Some(sp_ipa) = spoken_ipa_opt {
+                if sp_ipa
+                    .chars()
+                    .any(|c| matches!(c, '(' | ')' | '[' | ']' | '-') || c.is_ascii_digit())
+                {
+                    bad_mark_entries.push((lemma.to_owned(), sp_ipa.clone()));
+                }
+                if let Some(kt) = &kokoro_tokens {
+                    kokoro_checked += 1;
+                    if let Err(bad) = check_kokoro_mappable(&sp_ipa, kt) {
+                        kokoro_failed += 1;
+                        for c in bad {
+                            *unmapped_kokoro_chars.entry(c).or_default() += 1;
+                        }
+                    }
+                }
             }
         }
 
@@ -509,8 +684,9 @@ fn main() {
             let stats = if held_flag { &mut held } else { &mut dev };
             stats.total += 1;
 
-            let (input, opts, is_prefix_verb) =
-                apply_hint(lang, entry.lemma.trim(), hints_by_id.get(&entry.id));
+            let hint_opt = hints_by_id.get(&entry.id);
+            let (input, opts, is_prefix_verb) = apply_hint(lang, entry.lemma.trim(), hint_opt);
+            let is_prefix_nom = is_prefix_nominal_hint(lang, entry.lemma.trim(), hint_opt);
             let var_strs: Vec<&str> = entry.variants.iter().map(|v| v.ipa.as_str()).collect();
             let bracketed = var_strs.iter().copied().find(|v| {
                 let t = v.trim();
@@ -571,6 +747,12 @@ fn main() {
                             stats.prefix_verb_total += 1;
                             if ok {
                                 stats.prefix_verb_stress_match += 1;
+                            }
+                        }
+                        if is_prefix_nom {
+                            stats.prefix_nom_total += 1;
+                            if ok {
+                                stats.prefix_nom_stress_match += 1;
                             }
                         }
                     }
@@ -636,6 +818,20 @@ fn main() {
             rvec.sort_by_key(|a| std::cmp::Reverse(a.1));
             println!("  top refusal reasons: {:?}", &rvec[..rvec.len().min(5)]);
         }
+        if !bad_mark_entries.is_empty() {
+            println!(
+                "  BAD SPOKEN MARKS (brackets/hyphens/digits): {} {:?}",
+                bad_mark_entries.len(),
+                &bad_mark_entries[..bad_mark_entries.len().min(5)]
+            );
+        } else {
+            println!("  spoken non-sound marks check: 0 bad entries");
+        }
+        if kokoro_tokens.is_some() {
+            println!(
+                "  kokoro token mapping check: {kokoro_checked} checked, {kokoro_failed} failed, unmapped={unmapped_kokoro_chars:?}"
+            );
+        }
         print_split("dev", &dev, if full { 0 } else { show_misses });
         if full {
             print_split("held-out", &held, 0);
@@ -694,13 +890,16 @@ fn print_split(label: &str, s: &SplitStats, show_misses: usize) {
         pct(s.sound_match, s.sound_total)
     );
     println!(
-        "    stress agree:    {}/{} ({:.1}%) | prefix verbs: {}/{} ({:.1}%)",
+        "    stress agree:    {}/{} ({:.1}%) | prefix verbs: {}/{} ({:.1}%) | prefix nom/adj: {}/{} ({:.1}%)",
         s.stress_match,
         s.stress_total,
         pct(s.stress_match, s.stress_total),
         s.prefix_verb_stress_match,
         s.prefix_verb_total,
-        pct(s.prefix_verb_stress_match, s.prefix_verb_total)
+        pct(s.prefix_verb_stress_match, s.prefix_verb_total),
+        s.prefix_nom_stress_match,
+        s.prefix_nom_total,
+        pct(s.prefix_nom_stress_match, s.prefix_nom_total)
     );
     if s.bracket_total > 0 {
         println!(

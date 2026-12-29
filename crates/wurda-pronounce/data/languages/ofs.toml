@@ -180,6 +180,24 @@ right = [{ class = "consonant", length = "short" }, { boundary = "#" }]
 word_guard = { lacks_any_char = ["ā", "ē", "ī", "ō", "ū", "ǣ"] }
 action = { refuse = { reason = "vowel length is not marked in this spelling" } }
 
+[[sound_rule]]
+id = "ofs.unmarked-element-open"
+note = "Spelling without macrons does not decide vowel length in an open compound element"
+sources = ["richthofen-1840", "bremmer-2009"]
+match = [{ class = "vowel", length = "short", diphthong = false, first_vowel_in_element = true }]
+right = [{ boundary = "+" }]
+word_guard = { lacks_any_char = ["ā", "ē", "ī", "ō", "ū", "ǣ"] }
+action = { refuse = { reason = "vowel length is not marked in this spelling" } }
+
+[[sound_rule]]
+id = "ofs.unmarked-element-single-coda"
+note = "Spelling without macrons does not decide vowel length before a single short consonant at an element boundary"
+sources = ["richthofen-1840", "bremmer-2009"]
+match = [{ class = "vowel", length = "short", diphthong = false, first_vowel_in_element = true }]
+right = [{ class = "consonant", length = "short" }, { boundary = "+" }]
+word_guard = { lacks_any_char = ["ā", "ē", "ī", "ō", "ū", "ǣ"] }
+action = { refuse = { reason = "vowel length is not marked in this spelling" } }
+
 # Consonant rules.
 
 [[sound_rule]]

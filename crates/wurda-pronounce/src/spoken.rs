@@ -68,20 +68,26 @@ pub(crate) fn derive_spoken(
         })
         .copied()
     {
-        let stripped = strip_delims(bracketed).to_owned();
+        let mut cleaned = sanitize_spoken_ipa(strip_delims(bracketed));
+        let mut sources = vec![format!("wiktionary-{language}")];
+        if language == "gem-pro" {
+            cleaned = normalize_gem_pro_spoken(&cleaned);
+            sources.push("ringe-2006".to_owned());
+            sources.push("kroonen-2013".to_owned());
+        }
         let trace = vec![PronounceTraceStep {
             stage: PronounceStage::Sound,
             rule: format!("{language}.spoken.wiktionary-phonetic"),
             note: "spoken form taken from Wiktionary bracketed phonetic variant".to_owned(),
             before: primary_ipa.to_owned(),
-            after: stripped.clone(),
+            after: cleaned.clone(),
             span: full_span,
-            sources: vec![format!("wiktionary-{language}")],
+            sources,
         }];
         return Ok(SpokenPronunciation {
             input: word.to_owned(),
             language: language.to_owned(),
-            ipa: Some(stripped),
+            ipa: Some(cleaned),
             label: PronunciationLabel::Reconstructed,
             origin: SpokenOrigin::WiktionaryPhonetic,
             trace,
@@ -89,16 +95,24 @@ pub(crate) fn derive_spoken(
     }
 
     // Otherwise apply the language's allophone pass to Wiktionary's broad IPA, keeping its stress.
-    let base = strip_delims(primary_ipa);
-    let converted = apply_allophones(language, base);
+    let base = sanitize_spoken_ipa(strip_delims(primary_ipa));
+    let converted = sanitize_spoken_ipa(&apply_allophones(language, &base));
+    let mut sources = vec![format!("wiktionary-{language}")];
+    let note = if language == "gem-pro" {
+        sources.push("ringe-2006".to_owned());
+        sources.push("kroonen-2013".to_owned());
+        "spoken form normalized to settled Proto-Germanic choices (ɸ, x, ɑ) and stripped of non-sound marks"
+    } else {
+        "spoken form derived by applying allophone rules to Wiktionary broad IPA"
+    };
     let trace = vec![PronounceTraceStep {
         stage: PronounceStage::Sound,
         rule: format!("{language}.spoken.wiktionary-allophones"),
-        note: "spoken form derived by applying allophone rules to Wiktionary broad IPA".to_owned(),
+        note: note.to_owned(),
         before: primary_ipa.to_owned(),
         after: converted.clone(),
         span: full_span,
-        sources: vec![format!("wiktionary-{language}")],
+        sources,
     }];
     Ok(SpokenPronunciation {
         input: word.to_owned(),
@@ -108,6 +122,43 @@ pub(crate) fn derive_spoken(
         origin: SpokenOrigin::WiktionaryAllophones,
         trace,
     })
+}
+
+/// Remove non-sound marks (brackets, slashes, hyphens, digits) from a spoken IPA string.
+fn sanitize_spoken_ipa(s: &str) -> String {
+    let stripped: String = s
+        .nfc()
+        .filter(|c| !matches!(c, '(' | ')' | '[' | ']' | '/' | '-') && !c.is_ascii_digit())
+        .collect();
+    let mut out = String::with_capacity(stripped.len());
+    let mut prev_dot = false;
+    for ch in stripped.trim().chars() {
+        if ch == '.' {
+            if !prev_dot && !out.is_empty() {
+                out.push('.');
+            }
+            prev_dot = true;
+        } else {
+            out.push(ch);
+            prev_dot = false;
+        }
+    }
+    while out.ends_with('.') {
+        out.pop();
+    }
+    out.trim().to_owned()
+}
+
+/// Normalize mixed Wiktionary Proto-Germanic symbols to settled choices (ɑ, ɸ, x).
+fn normalize_gem_pro_spoken(s: &str) -> String {
+    s.nfc()
+        .map(|c| match c {
+            'a' => 'ɑ',
+            'f' => 'ɸ',
+            'h' => 'x',
+            other => other,
+        })
+        .collect()
 }
 
 fn strip_delims(s: &str) -> &str {
@@ -216,7 +267,7 @@ fn next_base(chars: &[char], idx: usize) -> Option<char> {
 fn apply_allophones(language: &str, ipa: &str) -> String {
     let norm: String = ipa.nfc().collect();
     if language == "gem-pro" {
-        return norm;
+        return normalize_gem_pro_spoken(&norm);
     }
 
     let chars: Vec<char> = norm.chars().collect();
@@ -276,7 +327,13 @@ fn apply_allophones(language: &str, ipa: &str) -> String {
                         continue;
                     }
                 } else if !is_long && (c == 'ɡ' || c == 'g') {
-                    if prev_any.is_some_and(is_vowel_base) && next.is_some_and(is_voiced_ipa) {
+                    // Keep geminate ɡ.ɡ / ɡɡ as a stop (e.g. docga /ˈdoɡ.ɡɑ/).
+                    let is_geminate =
+                        matches!(prev_any, Some('ɡ' | 'g')) || matches!(next, Some('ɡ' | 'g'));
+                    if !is_geminate
+                        && prev_any.is_some_and(is_vowel_base)
+                        && next.is_some_and(is_voiced_ipa)
+                    {
                         out.push('ɣ');
                         i += 1;
                         continue;

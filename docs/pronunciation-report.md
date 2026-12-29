@@ -1,71 +1,82 @@
-# Pronunciation evaluation report (STOP 1 v2)
+# Pronunciation evaluation report (STOP 1 v2 + second review fixes)
 
 Every pronunciation in `wurda-pronounce` is **reconstructed**. No recordings of Proto-Germanic, Old Norse, Gothic, Old English, or Old Frisian exist, and **no specialist has checked these outputs**.
 
 ## Method
 
 - Source files: the pinned `2026-10-01` (Proto-Germanic) and `2026-10-30` (Old Norse, Gothic, Old English, Old Frisian) English Wiktionary extracts exported to `data/pronunciation-<lang>.json` in `wurda-lexicon-data` (CC BY-SA 4.0).
-- Word hints: deterministic POS, compound/verbal-prefix splits, Old English dotted transfers (plus unresolved undotted flags), and Old Frisian POS-matched unique macron twins from `data/pronunciation-hints-<lang>.json` in `wurda-lexicon-data`.
+- Word hints: deterministic POS, compound/verbal-prefix splits (ending-only verb fallback removed; suffix lookalikes excluded), Old English dotted transfers with `dot_source` (`wiktionary`, `sc-rule`, `hand-list`), and Old Frisian POS-matched unique macron twins from `data/pronunciation-hints-<lang>.json` in `wurda-lexicon-data`.
 - Split: each Wiktionary IPA entry is assigned deterministically by `SHA-256(entry.id)[0] % 5 == 0` to either **held-out** (about 20%) or **dev** (about 80%).
-- Spoken form (Section A):
+- Spoken form:
   - Wiktionary's original display text stays unchanged.
   - Old Norse spoken form always uses the c. 1200 rules (`v`, no nasal vowels, syllabic `r̩`).
-  - Proto-Germanic, Gothic, Old English, and Old Frisian prefer Wiktionary's bracketed `[...]` phonetic variant when present, and otherwise apply the language's allophone pass to Wiktionary's broad IPA (preserving stress).
-- Metrics (computed against pronounced words):
-  - **strict / broad / coarse**: string comparisons with stress marks `ˈ`, `ˌ` and `.` stripped.
-  - **sound accuracy**: token-level Levenshtein alignment accuracy against primary Wiktionary IPA.
-  - **stress agree**: exact match of the 0-based primary-stressed syllable index against Wiktionary (reported overall and separately for prefix verbs).
-  - **rules vs `[br]`** and **allo vs `[br]`**: comparison against Wiktionary's bracketed `[...]` phonetic line only, where one exists.
+  - Proto-Germanic spoken forms normalize mixed `a, f, h` to settled `ɑ, ɸ, x`.
+  - All spoken forms strip non-sound marks (`(`, `)`, `[`, `]`, `/`, `-`, ASCII digits).
+  - Old English geminate `/ɡɡ/` (e.g. `docga`) stays stop `/ˈdoɡ.ɡɑ/` in both rule output and spoken form.
+  - In `ang.toml`, `un-` keeps primary stress and blocks voicing across `+` (`unfæst` `/ˈun.fæst/`), suppressing forced `ˌ` on the following element; in `non.toml`, `ú-`/`ó-` do the same (`úfenginn` `/ˈuːfeŋɡinː/`).
+  - In `got.toml`, inseparable `ga-`, `bi-`, and `fra-` are unstressed across word classes following Braune and Heidermanns (2004, sec. 217a) and Wiktionary's majority; `af-` stays verb-only per Wright (1910, sec. 31).
 
 ## Coverage across active dictionary headwords (with hints)
 
-| Language | Active IDs | Wiktionary IPA | By rule (non-Wiktionary) | Undecided (non-Wiktionary) | Unmapped (non-Wiktionary) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `gem-pro` (Proto-Germanic) | 5,764 | 4,899 (85.0%) | 855 | 0 | 10 |
-| `non` (Old Norse) | 30,761 | 356 (7.1%) | 30,314 | 0 | 91 |
-| `got` (Gothic) | 3,675 | 1,001 (27.2%) | 2,660 | 9 | 5 |
-| `ang` (Old English) | 34,523 | 16,612 (90.9%) | 14,782 | 3,025 | 104 |
-| `ofs` (Old Frisian) | 9,034 | 194 (31.3%) | 4,465 | 4,368 | 7 |
+| Language | Active IDs | Wiktionary IPA | By rule (non-Wiktionary) | Undecided (non-Wiktionary) | Unmapped (non-Wiktionary) | Bad spoken marks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `gem-pro` (Proto-Germanic) | 5,764 | 4,899 (85.0%) | 855 | 0 | 10 | 0 |
+| `non` (Old Norse) | 30,761 | 356 (7.1%) | 30,314 | 0 | 91 | 0 |
+| `got` (Gothic) | 3,675 | 1,001 (27.2%) | 2,660 | 9 | 5 | 0 |
+| `ang` (Old English) | 34,523 | 16,612 (90.9%) | 14,792 | 3,015 | 104 | 0 |
+| `ofs` (Old Frisian) | 9,034 | 194 (31.3%) | 4,298 | 4,535 | 7 | 0 |
 
 Refusal breakdown on non-Wiktionary active headwords:
 - `got`: 9 `ggw` words refused (`"Gothic ggw is either geminate ɡɡw or nasal ŋɡw; spelling does not decide it"`).
-- `ang`: 3,013 unresolved undotted `c`/`g` words beside front vowels and 12 unresolved undotted `cg` words refused rather than guessed.
-- `ofs`: 4,368 unmacroned open-syllable or single-coda monosyllable words refused (`"vowel length is not marked in this spelling"`).
+- `ang`: 3,005 unresolved undotted `c`/`g` words beside front vowels and 10 unresolved undotted `cg` words refused rather than guessed.
+- `ofs`: 4,535 unmacroned open-syllable, single-coda monosyllable, or unmacroned compound element words refused (`"vowel length is not marked in this spelling"`).
 
 ## Agreement with Wiktionary (dev vs held-out)
 
-| Language | Split | n (pronounced) | Strict (primary / any) | Broad (primary / any) | Coarse (any) | Sound | Stress (overall / prefix verbs) | Rules vs `[br]` (strict / broad) | Allo vs `[br]` (strict / broad) |
-| --- | --- | ---: | --- | --- | ---: | ---: | --- | --- | --- |
-| `gem-pro` | dev | 3,867 (3,863) | 91.9% / 91.9% | 92.1% / 92.2% | 94.1% | 98.5% | 97.9% (3,690/3,769) / 72.8% (67/92) | 0/2 / 0/2 | 0/2 / 0/2 |
-| `gem-pro` | held-out | 1,032 (1,031) | 91.0% / 91.0% | 91.6% / 91.6% | 93.5% | 98.4% | 97.9% (981/1,002) / 79.2% (19/24) | 0/0 | 0/0 |
-| `non` | dev | 271 (271) | 39.1% / 41.7% | 39.5% / 42.1% | 84.9% | 79.1% | 100.0% (241/241) / 0/0 | 1/11 (9.1%) / 2/11 (18.2%) | 1/11 (9.1%) / 2/11 (18.2%) |
-| `non` | held-out | 85 (85) | 34.1% / 35.3% | 34.1% / 35.3% | 78.8% | 78.1% | 100.0% (76/76) / 0/0 | 1/7 (14.3%) / 1/7 (14.3%) | 1/7 (14.3%) / 1/7 (14.3%) |
-| `got` | dev | 804 (779) | 80.0% / 86.1% | 80.2% / 86.4% | 86.4% | 96.5% | 87.4% (631/722) / 91.2% (186/204) | 51/126 (40.5%) / 51/126 (40.5%) | 64/126 (50.8%) / 64/126 (50.8%) |
-| `got` | held-out | 197 (191) | 75.9% / 82.2% | 76.4% / 82.7% | 82.7% | 95.6% | 87.6% (155/177) / 81.8% (36/44) | 14/33 (42.4%) / 14/33 (42.4%) | 18/33 (54.5%) / 18/33 (54.5%) |
-| `ang` | dev | 13,248 (13,003) | 40.7% / 56.1% | 60.4% / 86.0% | 86.0% | 92.9% | 94.7% (10,636/11,226) / 86.9% (1,362/1,568) | 1,975/6,969 (28.3%) / 4,967/6,969 (71.3%) | 2,825/6,969 (40.5%) / 5,410/6,969 (77.6%) |
-| `ang` | held-out | 3,364 (3,296) | 41.6% / 57.2% | 60.3% / 86.3% | 86.3% | 92.9% | 95.3% (2,708/2,843) / 90.8% (355/391) | 502/1,749 (28.7%) / 1,224/1,749 (70.0%) | 710/1,749 (40.6%) / 1,314/1,749 (75.1%) |
-| `ofs` | dev | 153 (131) | 77.9% / 77.9% | 78.6% / 78.6% | 90.1% | 93.3% | 100.0% (122/122) / 0/0 | 8/44 (18.2%) / 9/44 (20.5%) | 11/44 (25.0%) / 11/44 (25.0%) |
-| `ofs` | held-out | 41 (39) | 76.9% / 76.9% | 76.9% / 76.9% | 84.6% | 91.8% | 100.0% (37/37) / 0/0 | 2/12 (16.7%) / 2/12 (16.7%) | 3/12 (25.0%) / 3/12 (25.0%) |
+| Language | Split | n (pronounced) | Strict (primary / any) | Broad (primary / any) | Coarse (any) | Sound | Stress (overall / prefix verbs / prefix nom+adj) | Rules vs `[br]` (strict / broad) | Allo vs `[br]` (strict / broad) |
+| --- | --- | ---: | --- | --- | --- | ---: | --- | --- | --- |
+| `gem-pro` | dev | 3,867 (3,863) | 92.0% / 92.1% | 92.2% / 92.2% | 94.1% | 98.5% | 98.3% (3,706/3,769) / 92.6% (63/68) / 0/0 | 0/2 / 0/2 | 0/2 / 0/2 |
+| `gem-pro` | held-out | 1,032 (1,031) | 91.3% / 91.3% | 91.6% / 91.6% | 93.5% | 98.4% | 98.0% (982/1,002) / 94.1% (16/17) / 0/0 | 0/0 | 0/0 |
+| `non` | dev | 271 (271) | 39.1% / 41.7% | 39.5% / 42.1% | 84.9% | 79.1% | 100.0% (241/241) / 0/0 / 0/0 | 1/11 (9.1%) / 2/11 (18.2%) | 1/11 (9.1%) / 2/11 (18.2%) |
+| `non` | held-out | 85 (85) | 34.1% / 35.3% | 34.1% / 35.3% | 78.8% | 78.1% | 100.0% (76/76) / 0/0 / 0/0 | 1/7 (14.3%) / 1/7 (14.3%) | 1/7 (14.3%) / 1/7 (14.3%) |
+| `got` | dev | 804 (779) | 80.4% / 86.8% | 80.6% / 87.0% | 87.0% | 96.6% | 86.4% (624/722) / 86.1% (136/158) / 95.2% (20/21) | 53/126 (42.1%) / 53/126 (42.1%) | 64/126 (50.8%) / 64/126 (50.8%) |
+| `got` | held-out | 197 (191) | 77.0% / 83.8% | 77.5% / 84.3% | 84.3% | 95.8% | 90.4% (160/177) / 80.6% (25/31) / 88.9% (8/9) | 15/33 (45.5%) / 15/33 (45.5%) | 18/33 (54.5%) / 18/33 (54.5%) |
+| `ang` | dev | 13,248 (13,003) | 41.0% / 56.6% | 60.8% / 86.6% | 86.6% | 93.0% | 94.6% (10,627/11,231) / 87.9% (1,263/1,437) / 88.0% (410/466) | 1,993/6,969 (28.6%) / 4,993/6,969 (71.6%) | 2,826/6,969 (40.6%) / 5,411/6,969 (77.6%) |
+| `ang` | held-out | 3,364 (3,296) | 41.9% / 57.7% | 60.7% / 87.0% | 87.0% | 93.0% | 95.4% (2,711/2,843) / 91.7% (341/372) / 91.2% (104/114) | 509/1,749 (29.1%) / 1,233/1,749 (70.5%) | 710/1,749 (40.6%) / 1,314/1,749 (75.1%) |
+| `ofs` | dev | 153 (131) | 77.9% / 77.9% | 78.6% / 78.6% | 90.1% | 93.3% | 100.0% (122/122) / 0/0 / 0/0 | 8/44 (18.2%) / 9/44 (20.5%) | 11/44 (25.0%) / 11/44 (25.0%) |
+| `ofs` | held-out | 41 (39) | 76.9% / 76.9% | 76.9% / 76.9% | 84.6% | 91.8% | 100.0% (37/37) / 0/0 / 0/0 | 2/12 (16.7%) / 2/12 (16.7%) | 3/12 (25.0%) / 3/12 (25.0%) |
 
-## Summary of STOP 1 review fixes applied
+## Correction to previous report
 
-1. **`non` `æ`**: changed short normalised `æ` to long `ɛː` (`sær` `/sɛːr/`, `frændr` `/ˈfrɛːndr̩/`), citing Gordon (1957, sec. 13) and Noreen (1923, sec. 49).
-2. **`non` `g` after `r`/`l`**: Gordon (1957, sec. 25) and Noreen (1923, sec. 37) both classify non-geminate `g` medially and finally (outside `ng`, `gg`, and before `s`/`t`) as voiced velar fricative `ɣ` (`vargr` `/ˈvarɣr̩/`, `varg` `/varɣ/`). Page numbers were not cited because the printed page numbers could not be checked directly.
-3. **`non`/`ang` compounds**: hints export unambiguous `+` compound splits (`borð+fastr` `/ˈborðˌfastr̩/`, `dæġ+sang` `/ˈdæjˌsɑŋɡ/`).
-4. **`ang` Clark Hall dots**: hints transfer unambiguous Wiktionary dots (`twi+sprǣċ` `/ˈtwiˌspræːtʃ/`); unresolved undotted `c`/`g` beside front vowels are refused (`3,013` words).
-5. **`ang` undotted `cg`**: verified `/ɡɡ/` stems (`docga` `/ˈdok.ɡɑ/`, `frogga`, `micga`, etc.) stay velar; verified palatal stems get `ċġ`; compound `c+g` splits keep a boundary; 12 unresolved `cg` words are refused.
-6. **`ang` medial `ċġ`**: split into `d.dʒ` between vowels (`byċġan` `/ˈbyd.dʒɑn/`).
-7. **`ang` inner `ge-`**: hints split `A+ġe+B` (`wæter+ġe+lād` `/ˈwæ.ter.jeˌlɑːd/`), and Stage 3 skips secondary stress on unstressed inner prefixes.
-8. **`ang` prefix verbs**: added cited verbal prefixes conditioned on `word_class = verb` (`ā+bēatan` `/ɑːˈbæɑː.tɑn/`); held-out prefix-verb stress agreement is 90.8% (355/391).
-9. **`got` prefix verbs**: added cited verbal prefixes conditioned on `word_class = verb` (`ga+liuhtjan` `/ɡaˈliu̯htjan/`); held-out prefix-verb stress agreement is 81.8% (36/44).
-10. **`got` `ggw`**: refused as ambiguous between Holtzmann geminate `ɡɡw` and nasal `ŋɡw` (`untriggws` returns `Undecided`; 9 non-Wiktionary words refused).
-11. **`ofs` unmarked vowel length**: extended refusal to open final syllables and single short coda monosyllables (`fot`, `en` refused); hints map POS-matched unique macron twins only when length >= 3 and no Wiktionary plain short-vowel entry exists (`friond` → `friōnd`, while `en` stays unmapped).
-12. **`ofs` `i` diphthongs/glides**: falling `Vː+i` (`āin` `/aːi̯n/`), initial `i`+vowel glide `j`, and stem-initial rising `i`+vowel diphthongs (`friond` `/fri̯ond/`) run before refusal while leaving non-initial `-ia` (`āskia` `/ˈaː.ski.a/`) disyllabic.
-13. **Compound boundary splits and `h`**: added element-initial `h` rules before palatal `ç` (`buccinga+hām` `/ˈbuk.kiŋ.ɡɑˌhɑːm/`), restricted `ç` to true front vowels, and added `["ʃ", "r"]` to `ang` onsets (`riht+sċrīfend` `/ˈriçtˌʃriː.vend/`).
-14. **`gem-pro` prefix verbs**: added `ana, and, af, in, furi, umbi` conditioned on `word_class = verb` (`*bi+getaną` `/biˈɣe.tɑ.nɑ̃/`); held-out prefix-verb stress agreement is 79.2% (19/24).
+- The previous report wrongly listed `docga` as `/ˈdok.ɡɑ/`. Both rule output and spoken output are now `/ˈdoɡ.ɡɑ/`, matching Wiktionary.
+
+## Summary of second review fixes applied
+
+1. **`ang` `un-`**: inferred prefix boundary keeps primary stress and blocks voicing across `+` (`unfæst` `/ˈun.fæst/`), suppressing forced secondary stress after `un-`.
+2. **`non` `ú-`/`ó-`**: inferred prefix boundary keeps primary stress and blocks voicing across `+` (`úfenginn` `/ˈuːfeŋɡinː/`), excluding root-`f` words (`úfr` `/ˈuːvr̩/`, `úffúinn`, `óflunarmaðr`).
+3. **`ang` inner `ġe-`**: `apply_inferred_prefix_boundaries` now scans inner compound elements too (`norþ+ġemǣre` `/ˈnorθ.jeˌmæː.re/`), excluding real roots (`ġeorn`, `ġeong`, `ġeard`, `ġeoguþ`, `ġeolu`, `ġēar`, `ġeofon`, `ġeond`, `ġefan`, `ġerela`, `ġelagu`).
+4. **`ang` real `/ɡɡ/` written `cg`**: added `ang.cg-velar-geminate` and blocked `ang.g-intervocalic` and spoken `ɡ -> ɣ` before/after `ɡ` (`docga` `/ˈdoɡ.ɡɑ/` in both rule and spoken).
+5. **`ofs` compounds with unmacroned elements**: added `ofs.unmarked-element-open` and `ofs.unmarked-element-single-coda` so `fot+sperne`, `sten+hus`, and `breid+hus` refuse identically to standalone `fot`, `sten`, and `hus` (4,535 refused total).
+6. **`got` prefix nouns and adjectives**: `ga-`, `bi-`, and `fra-` are unstressed across word classes per Braune and Heidermanns (2004, sec. 217a) and Wiktionary majority (`gawaurki` `/ɡaˈwɔrki/`; held-out prefix nom/adj stress 8/9 = 88.9%). `af-` stays verb-only per Wright (1910, sec. 31).
+7. **Double prefixes and `fore-`**: Stage 3 loops over consecutive leading unstressed prefixes (`miþ+ga+swiltan` `/miθɡaˈswiltan/`); added `ang.verb-prefix-fore` before `for-` (`fore+lǣdan` `/fo.reˈlæː.dɑn/`). Contracted OE verbs (`tō+dōn`, `on+gān`, `on+hōn`, `tō+fōn`) shift stress onto the stem.
+8. **`gem-pro` spoken form**: normalizes mixed Wiktionary `a, f, h` to settled `ɑ, ɸ, x` (`fahaną` `/ˈɸɑ.xɑ.nɑ̃/`, `haguz` `/ˈxɑ.ɣuz/`, `kramjaną` `/ˈkrɑm.jɑ.nɑ̃/`).
+9. **Non-sound marks**: `sanitize_spoken_ipa` removes `(`, `)`, `[`, `]`, `/`, `-`, and ASCII digits across all spoken outputs (0 bad entries across all 83,757 active headwords).
 
 ## Limits
 
 - Every pronunciation is reconstructed from standard handbooks and Wiktionary.
 - No specialist has checked these rules, hints, or generated outputs.
 - Wiktionary data and word hints stay outside `wurda-pronounce` in `wurda-lexicon-data`.
+
+## Exhaustive spoken-form and Kokoro inventory check
+
+All 75,981 pronounceable active headwords across all 5 languages passed with 0 non-sound marks (`(`, `)`, `[`, `]`, `-`, ASCII digits) and 0 unmapped Kokoro tokens after explicit mapping (`t͡ʃ`/`tʃ` → `ʧ`, `d͡ʒ`/`dʒ` → `ʤ`, `t͡s`/`ts` → `ʦ`, `d͡z` → `ʣ`, `r̩` → `ər`, `l̩` → `əl`, `n̩` → `ən`, `m̩` → `əm`, `r̥` → `hr`, `l̥` → `hl`, `n̥` → `hn`, `ʍ` → `hw`, `ɫ` → `l`, `ʷ` → `w`, `g` → `ɡ`, `χ` → `x`, keeping precomposed `ç` intact).
+
+| Language | Spoken checked | Failed | Bad marks |
+| --- | ---: | ---: | ---: |
+| `gem-pro` | 5,754 | 0 | 0 |
+| `non` | 30,670 | 0 | 0 |
+| `got` | 3,661 | 0 | 0 |
+| `ang` | 31,404 | 0 | 0 |
+| `ofs` | 4,492 | 0 | 0 |
+| **Total** | **75,981** | **0** | **0** |

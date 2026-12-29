@@ -230,17 +230,19 @@ compound_sources = ["braune-heidermanns-2004"]
 id = "got.prefix-ga"
 prefix = "ga"
 min_remaining_syllables = 1
-only_with_boundary = true
-note = "prefix ga- is unstressed before a compound boundary following Braune and Heidermanns (2004)"
-sources = ["braune-heidermanns-2004"]
+only_with_boundary = false
+exclude_words = ["gabei", "gabigs", "gabigaba", "gaits", "gaitein", "garda", "gastigōdei", "gastigōþs", "gaggan", "gangan"]
+note = "inseparable prefix ga- is unstressed across word classes following Braune and Heidermanns (2004, sec. 217a) and Wiktionary majority"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
 
 [[stress.unstressed_prefixes]]
-id = "got.prefix-af"
+id = "got.verb-prefix-af"
 prefix = "af"
 min_remaining_syllables = 1
 only_with_boundary = true
-note = "prefix af- is unstressed before a compound boundary following Braune and Heidermanns (2004)"
-sources = ["braune-heidermanns-2004"]
+word_classes = ["verb"]
+note = "verbal prefix af- is unstressed following Braune and Heidermanns (2004, sec. 217a) and Wright (1910, sec. 31)"
+sources = ["braune-heidermanns-2004", "wright-1910"]
 
 [[stress.unstressed_prefixes]]
 id = "got.verb-prefix-us"
@@ -261,13 +263,12 @@ note = "verbal prefix ana- is unstressed following Braune and Heidermanns (2004,
 sources = ["braune-heidermanns-2004"]
 
 [[stress.unstressed_prefixes]]
-id = "got.verb-prefix-bi"
+id = "got.prefix-bi"
 prefix = "bi"
 min_remaining_syllables = 1
 only_with_boundary = true
-word_classes = ["verb"]
-note = "verbal prefix bi- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
-sources = ["braune-heidermanns-2004"]
+note = "inseparable prefix bi- is unstressed across word classes following Braune and Heidermanns (2004, sec. 217a) and Wiktionary majority"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
 
 [[stress.unstressed_prefixes]]
 id = "got.verb-prefix-and"
@@ -288,13 +289,12 @@ note = "verbal prefix at- is unstressed following Braune and Heidermanns (2004, 
 sources = ["braune-heidermanns-2004"]
 
 [[stress.unstressed_prefixes]]
-id = "got.verb-prefix-fra"
+id = "got.prefix-fra"
 prefix = "fra"
 min_remaining_syllables = 1
 only_with_boundary = true
-word_classes = ["verb"]
-note = "verbal prefix fra- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
-sources = ["braune-heidermanns-2004"]
+note = "inseparable prefix fra- is unstressed across word classes following Braune and Heidermanns (2004, sec. 217a) and Wiktionary majority"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
 
 [[stress.unstressed_prefixes]]
 id = "got.verb-prefix-in"

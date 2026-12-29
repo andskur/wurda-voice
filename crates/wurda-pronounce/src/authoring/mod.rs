@@ -593,6 +593,7 @@ impl TomlLanguageFile {
                 mark_secondary_in_compounds: self.stress.mark_secondary_in_compounds,
                 compound_note: self.stress.compound_note,
                 compound_sources: self.stress.compound_sources,
+                no_secondary_after_prefixes: self.stress.no_secondary_after_prefixes,
                 unstressed_prefixes: self
                     .stress
                     .unstressed_prefixes
@@ -604,6 +605,7 @@ impl TomlLanguageFile {
                         only_with_boundary: p.only_with_boundary,
                         exclude_words: p.exclude_words,
                         word_classes: p.word_classes,
+                        keep_stressed: p.keep_stressed,
                         note: p.note,
                         sources: p.sources,
                     })
