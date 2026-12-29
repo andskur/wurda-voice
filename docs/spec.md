@@ -66,4 +66,14 @@ Every `PronouncedWord` and `UndecidedWord` carries `Vec<PronounceTraceStep>` wit
 
 ## `wurda-speak` (scope)
 
-`wurda-speak` takes phonetic spelling (IPA) and produces mono audio samples and WAV output offline using a separately downloaded voice pack. It knows nothing about languages or spelling. Implementation follows in a separate change.
+`wurda-speak` takes phonetic spelling (IPA) and produces mono audio samples and WAV output offline using a separately downloaded voice pack. It knows nothing about languages or spelling.
+
+### Voice pack layout and `manifest.json`
+
+A built voice pack directory contains:
+
+- `manifest.json`: machine-readable pack metadata (`format_version`, `pack_version`, `voice_id`, `kokoro_sample_rate`, `output_sample_rate`, `speaker`, `notice`, `pool`, `total_bytes`, `sources`, `files`). Every entry in `files` carries `name`, `path`, `size`, `sha256`, `licence` (SPDX ID), and optional `derived_from` / `licence_note`.
+- `ATTRIBUTION.md`: upstream credits, copyright notices, Apache-2.0 §4(b) and CC-BY-SA-3.0 §4(c) modification notices, and non-endorsement notice.
+- `LICENSES/`: full texts for `Apache-2.0.txt`, `MIT-knn-vc.txt`, `CC-BY-SA-3.0.txt`, and `CC0-1.0.txt`.
+- `fp32/`: reference FP32 models (`kokoro_d.onnx`, `kokoro_tokens.txt`, `em_alex.bin`, `wavlm_enc6.onnx`, `hifigan_vocoder.onnx`, `thorsten_pool.bin`).
+- `quant/` (optional comparison artifacts): `thorsten_pool_f16.bin` and `hifigan_vocoder_f16.onnx`.
