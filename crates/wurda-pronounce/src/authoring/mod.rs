@@ -12,12 +12,12 @@ use wurda_alphabet::{
 
 use crate::error::PronounceError;
 use crate::model::{
-    ContextBoundary, ContextPattern, DefaultIpaEntry, DefaultsConfig, LanguagePronounceFile,
-    PackMetadataFile, ReplacementSegment, RulePackPayload, SegmentPattern, SoundRule,
-    SoundRuleAction, SourcesFile, StressConfig, SyllabicConsonantRule, SyllablesConfig,
+    ContextBoundary, ContextPattern, DefaultIpaEntry, DefaultsConfig, InputSubstitution,
+    LanguagePronounceFile, PackMetadataFile, ReplacementSegment, RulePackPayload, SegmentPattern,
+    SoundRule, SoundRuleAction, SourcesFile, StressConfig, SyllabicConsonantRule, SyllablesConfig,
     UnstressedPrefixRule, WordGuard,
 };
-use crate::rulepack::{encode_rule_pack, validate_payload};
+use crate::rulepack::{encode_rule_pack, validate_payload, validate_payload_against_alphabet};
 
 const SCHEMA_PACK: &str = include_str!("../../schemas/pack.schema.json");
 const SCHEMA_SOURCES: &str = include_str!("../../schemas/sources.schema.json");
@@ -173,6 +173,16 @@ pub fn compile_rule_pack_from_dir(
         languages,
     };
     validate_payload(&payload)?;
+    validate_payload_against_alphabet(&payload, wurda_alphabet::Alphabet::builtin()).map_err(
+        |err| {
+            AuthoringError::new(
+                AuthoringErrorKind::Integrity,
+                "rule_pack",
+                "alphabet",
+                err.to_string(),
+            )
+        },
+    )?;
     Ok(encode_rule_pack(content_version, &payload)?)
 }
 
@@ -316,6 +326,8 @@ struct TomlSegmentPattern {
     #[serde(default)]
     syllabic: Option<bool>,
     #[serde(default)]
+    diphthong: Option<bool>,
+    #[serde(default)]
     same_as: Option<u8>,
 }
 
@@ -338,6 +350,7 @@ impl TomlSegmentPattern {
             voice: self.voice,
             voiced: self.voiced,
             syllabic: self.syllabic,
+            diphthong: self.diphthong,
             same_as: self.same_as,
         }
     }
@@ -389,6 +402,8 @@ enum TomlSoundRuleAction {
         syllabic: Option<bool>,
     },
     Merge {
+        #[serde(default)]
+        sound: Option<String>,
         ipa: String,
         #[serde(default)]
         class: Option<SoundClass>,
@@ -421,12 +436,14 @@ impl TomlSoundRuleAction {
                 syllabic,
             },
             Self::Merge {
+                sound,
                 ipa,
                 class,
                 features,
                 syllabic,
                 diphthong,
             } => SoundRuleAction::Merge {
+                sound,
                 ipa,
                 class,
                 features,
@@ -474,6 +491,8 @@ struct TomlDefaultsConfig {
     nasal_mark: Option<String>,
     #[serde(default)]
     default_ipa: Vec<DefaultIpaEntry>,
+    #[serde(default)]
+    input_substitutions: Vec<InputSubstitution>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -505,6 +524,7 @@ impl TomlLanguageFile {
                 length_overlong_mark: self.defaults.length_overlong_mark,
                 nasal_mark: self.defaults.nasal_mark,
                 default_ipa: self.defaults.default_ipa,
+                input_substitutions: self.defaults.input_substitutions,
             },
             sound_rule: self
                 .sound_rule

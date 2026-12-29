@@ -8,7 +8,7 @@ use wurda_alphabet::{Alphabet, Span};
 use crate::engine::pronounce_single_word;
 use crate::error::PronounceError;
 use crate::model::{RulePackPayload, SourceDef};
-use crate::rulepack::decode_rule_pack;
+use crate::rulepack::{decode_rule_pack, validate_payload_against_alphabet};
 
 /// Embedded compiled `WURDAVP\0` rule pack bytes included at build time.
 pub const BUILTIN_RULE_PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/builtin.wurda-vp"));
@@ -201,20 +201,7 @@ impl Pronouncer {
     /// Loads and verifies a `WURDAVP\0` rule pack paired with an `Alphabet` handle.
     pub fn from_rule_pack(bytes: &[u8], alphabet: Alphabet) -> Result<Self, PronounceError> {
         let decoded = decode_rule_pack(bytes)?;
-        for lang in &decoded.payload.languages {
-            if !alphabet
-                .phonology_profiles()
-                .iter()
-                .any(|p| p.id == lang.phonology_profile)
-            {
-                return Err(PronounceError::RulePack {
-                    detail: format!(
-                        "language '{}': unknown phonology_profile '{}'",
-                        lang.language, lang.phonology_profile
-                    ),
-                });
-            }
-        }
+        validate_payload_against_alphabet(&decoded.payload, &alphabet)?;
         Ok(Self {
             format_major: decoded.format_major,
             format_minor: decoded.format_minor,
@@ -260,6 +247,7 @@ impl Pronouncer {
                 limit: MAX_WORD_RAW_BYTES,
             });
         }
+        let lead = word.len() - word.trim_start().len();
         let trimmed = word.trim();
         if trimmed.is_empty() {
             return Err(PronounceError::EmptyInput);
@@ -272,7 +260,7 @@ impl Pronouncer {
             .ok_or_else(|| PronounceError::UnknownLanguage {
                 id: language.to_owned(),
             })?;
-        pronounce_single_word(&self.alphabet, lang, trimmed)
+        pronounce_single_word(&self.alphabet, lang, word, trimmed, lead)
     }
 
     /// Pronounces a word or multi-word line in `language`, keeping punctuation pauses.
@@ -326,7 +314,7 @@ impl Pronouncer {
                     if need_space {
                         joined.push(' ');
                     }
-                    let res = pronounce_single_word(&self.alphabet, lang, w)?;
+                    let res = pronounce_single_word(&self.alphabet, lang, w, w, 0)?;
                     match &res {
                         WordPronunciation::Pronounced(pw) => {
                             joined.push_str(&pw.ipa);

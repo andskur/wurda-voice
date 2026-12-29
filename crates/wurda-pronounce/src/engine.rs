@@ -3,13 +3,14 @@
 
 use unicode_normalization::UnicodeNormalization;
 use wurda_alphabet::{
-    Alphabet, Boundary, FeatureSet, PhonologyUnitKind, SegmentLength, SoundClass, Span, YesNo,
+    Alphabet, AlphabetError, Boundary, FeatureSet, PhonologyUnitKind, SegmentLength, SoundClass,
+    Span, YesNo,
 };
 
 use crate::error::PronounceError;
 use crate::model::{
-    ContextBoundary, ContextPattern, LanguagePronounceFile, SegmentPattern, SoundRule,
-    SoundRuleAction,
+    ContextBoundary, ContextPattern, DefaultIpaEntry, InputSubstitution, LanguagePronounceFile,
+    SegmentPattern, SoundRule, SoundRuleAction, WordGuard,
 };
 use crate::pronouncer::{
     PronounceStage, PronounceTraceStep, PronouncedWord, PronunciationLabel, StressLevel, Syllable,
@@ -30,6 +31,7 @@ struct WorkSegment {
     class: SoundClass,
     features: FeatureSet,
     syllabic: bool,
+    diphthong: bool,
     span: Span,
 }
 
@@ -56,13 +58,32 @@ pub(crate) fn pronounce_single_word(
     alphabet: &Alphabet,
     lang: &LanguagePronounceFile,
     word: &str,
+    trimmed: &str,
+    base_offset: usize,
 ) -> Result<WordPronunciation, PronounceError> {
-    let segmented = alphabet.segment(&lang.phonology_profile, word, true)?;
+    let (seg_input, char_map) = apply_input_substitutions(
+        word,
+        trimmed,
+        base_offset,
+        &lang.defaults.input_substitutions,
+    );
+
+    let segmented = alphabet
+        .segment(&lang.phonology_profile, &seg_input, true)
+        .map_err(|err| match err {
+            AlphabetError::UnmappedInput { character, span } => PronounceError::UnmappedInput {
+                character,
+                span: map_span_back(span, &char_map, base_offset),
+            },
+            other => PronounceError::from(other),
+        })?;
     let normalised = segmented.normalised_text.clone();
     let mut trace = Vec::new();
+    let mut default_traces = Vec::new();
 
     let mut items = Vec::with_capacity(segmented.units.len());
     for unit in segmented.units {
+        let orig_span = map_span_back(unit.span, &char_map, base_offset);
         match unit.kind {
             PhonologyUnitKind::Boundary(b) => {
                 if b == Boundary::Word {
@@ -77,9 +98,23 @@ pub(crate) fn pronounce_single_word(
                 class,
                 features,
             } => {
-                let raw_slice = word.get(unit.span.start..unit.span.end).unwrap_or("");
+                let raw_slice = word.get(orig_span.start..orig_span.end).unwrap_or("");
                 let original = raw_slice.nfc().collect::<String>().to_lowercase();
-                let ipa = default_segment_ipa(alphabet, lang, &id, &features);
+                let (ipa, matched_entry, alphabet_ipa) =
+                    default_segment_ipa(alphabet, lang, &id, &features);
+                if let Some(entry) = matched_entry
+                    && ipa != alphabet_ipa
+                {
+                    default_traces.push(PronounceTraceStep {
+                        stage: PronounceStage::Segment,
+                        rule: format!("{}.default.{}", lang.language, entry.sound),
+                        note: entry.note.clone(),
+                        before: alphabet_ipa,
+                        after: ipa.clone(),
+                        span: orig_span,
+                        sources: entry.sources.clone(),
+                    });
+                }
                 items.push(WorkItem::Unit(WorkSegment {
                     sound: id,
                     ipa,
@@ -87,44 +122,35 @@ pub(crate) fn pronounce_single_word(
                     class,
                     features,
                     syllabic: false,
-                    span: unit.span,
+                    diphthong: false,
+                    span: orig_span,
                 }));
             }
         }
     }
 
-    let full_span = Span::new(0, word.len());
+    if !items.iter().any(|item| matches!(item, WorkItem::Unit(_))) {
+        return Err(PronounceError::EmptyInput);
+    }
+
+    let full_span = Span::new(base_offset, base_offset + trimmed.len());
     trace.push(PronounceTraceStep {
         stage: PronounceStage::Segment,
         rule: format!("{}.segment", lang.language),
         note: format!("sounds from {normalised}"),
-        before: word.to_owned(),
+        before: trimmed.to_owned(),
         after: format_items_ipa(&items),
         span: full_span,
         sources: lang.sources.clone(),
     });
+    trace.extend(default_traces);
+
+    // Infer morpheme boundaries for unstressed prefixes with `only_with_boundary = false`
+    // before Stage 1 so rules like consonant voicing do not cross prefix boundaries.
+    apply_inferred_prefix_boundaries(&mut items, lang);
 
     // Stage 1: ordered contextual sound and refusal rules.
     for rule in &lang.sound_rule {
-        if let Some(guard) = &rule.word_guard {
-            if !guard.lacks_any_char.is_empty()
-                && guard
-                    .lacks_any_char
-                    .iter()
-                    .any(|ch| normalised.contains(ch.as_str()))
-            {
-                continue;
-            }
-            if !guard.has_any_char.is_empty()
-                && !guard
-                    .has_any_char
-                    .iter()
-                    .any(|ch| normalised.contains(ch.as_str()))
-            {
-                continue;
-            }
-        }
-
         if let Some(undecided) = apply_sound_rule(&mut items, rule, lang, word, &mut trace) {
             return Ok(WordPronunciation::Undecided(undecided));
         }
@@ -173,15 +199,10 @@ pub(crate) fn pronounce_single_word(
             continue;
         }
         let elem_span = Span::new(
-            elem_items.first().map_or(0, |s| s.span.start),
-            elem_items.last().map_or(0, |s| s.span.end),
+            elem_items.first().map_or(base_offset, |s| s.span.start),
+            elem_items.last().map_or(base_offset, |s| s.span.end),
         );
-        let elem_text = word
-            .get(elem_span.start..elem_span.end)
-            .unwrap_or("")
-            .nfc()
-            .collect::<String>()
-            .to_lowercase();
+        let elem_text: String = elem_items.iter().map(|s| s.original.as_str()).collect();
         element_spans.push(elem_span);
         element_texts.push(elem_text);
 
@@ -191,6 +212,23 @@ pub(crate) fn pronounce_single_word(
         }
     }
 
+    if syllables.len() > 1 {
+        let after = syllables
+            .iter()
+            .map(|(s, _, _)| s.ipa.as_str())
+            .collect::<Vec<_>>()
+            .join(".");
+        trace.push(PronounceTraceStep {
+            stage: PronounceStage::Syllable,
+            rule: format!("{}.syllables.split", lang.language),
+            note: "syllables split by maximal onset".to_owned(),
+            before: format_items_ipa(&items),
+            after,
+            span: full_span,
+            sources: lang.syllables.sources.clone(),
+        });
+    }
+
     // Stage 3: stress assignment.
     let total_syllables = syllables.len();
     if total_syllables > 0 {
@@ -198,45 +236,34 @@ pub(crate) fn pronounce_single_word(
         let first_elem_text = element_texts.first().map(String::as_str).unwrap_or("");
         let first_elem_syll_count = syllables.iter().filter(|(_, e, _)| *e == 0).count();
         let has_compound_boundary = elements.len() > 1;
+        let full_orig_text: String = element_texts.concat();
 
         for prule in &lang.stress.unstressed_prefixes {
             let prefix_lower = prule.prefix.nfc().collect::<String>().to_lowercase();
             if prule
                 .exclude_words
                 .iter()
-                .any(|w| w.nfc().collect::<String>().to_lowercase() == normalised)
+                .any(|w| w.nfc().collect::<String>().to_lowercase() == full_orig_text)
             {
                 continue;
             }
-            let matched = if prule.only_with_boundary {
-                has_compound_boundary
-                    && first_elem_text == prefix_lower
-                    && (total_syllables.saturating_sub(first_elem_syll_count))
-                        >= usize::from(prule.min_remaining_syllables)
-            } else {
-                normalised.starts_with(&prefix_lower)
-                    && first_elem_syll_count > usize::from(prule.min_remaining_syllables)
-            };
+            let matched = has_compound_boundary
+                && first_elem_text == prefix_lower
+                && (total_syllables.saturating_sub(first_elem_syll_count))
+                    >= usize::from(prule.min_remaining_syllables);
 
-            if matched {
-                let target_idx = if prule.only_with_boundary {
-                    first_elem_syll_count
-                } else {
-                    1
-                };
-                if target_idx < total_syllables {
-                    primary_idx = target_idx;
-                    trace.push(PronounceTraceStep {
-                        stage: PronounceStage::Stress,
-                        rule: prule.id.clone(),
-                        note: prule.note.clone(),
-                        before: normalised.clone(),
-                        after: syllables[primary_idx].0.ipa.clone(),
-                        span: syllables[primary_idx].0.span,
-                        sources: prule.sources.clone(),
-                    });
-                    break;
-                }
+            if matched && first_elem_syll_count < total_syllables {
+                primary_idx = first_elem_syll_count;
+                trace.push(PronounceTraceStep {
+                    stage: PronounceStage::Stress,
+                    rule: prule.id.clone(),
+                    note: prule.note.clone(),
+                    before: full_orig_text.clone(),
+                    after: syllables[primary_idx].0.ipa.clone(),
+                    span: syllables[primary_idx].0.span,
+                    sources: prule.sources.clone(),
+                });
+                break;
             }
         }
 
@@ -293,14 +320,22 @@ pub(crate) fn pronounce_single_word(
     }))
 }
 
-fn default_segment_ipa(
+fn default_segment_ipa<'a>(
     alphabet: &Alphabet,
-    lang: &LanguagePronounceFile,
+    lang: &'a LanguagePronounceFile,
     sound_id: &str,
     features: &FeatureSet,
-) -> String {
+) -> (String, Option<&'a DefaultIpaEntry>, String) {
     let length = features.length;
     let nasal = features.nasal;
+
+    let base_alphabet = alphabet
+        .sounds()
+        .iter()
+        .find(|s| s.id == sound_id)
+        .map(|s| s.ipa.as_str())
+        .unwrap_or(sound_id);
+    let alphabet_ipa = apply_marks(base_alphabet, nasal == Some(YesNo::Yes), length, lang);
 
     let best = lang
         .defaults
@@ -313,46 +348,298 @@ fn default_segment_ipa(
         })
         .max_by_key(|e| (e.length.is_some() as u8) + (e.nasal.is_some() as u8));
 
-    let (mut out, covered_length, covered_nasal) = if let Some(entry) = best {
-        (
-            entry.ipa.clone(),
-            entry.length.is_some(),
-            entry.nasal.is_some(),
+    let out = if let Some(entry) = best {
+        apply_marks(
+            &entry.ipa,
+            entry.nasal.is_none() && nasal == Some(YesNo::Yes),
+            if entry.length.is_none() { length } else { None },
+            lang,
         )
     } else {
-        let base = alphabet
-            .sounds()
-            .iter()
-            .find(|s| s.id == sound_id)
-            .map(|s| s.ipa.as_str())
-            .unwrap_or(sound_id);
-        (base.to_owned(), false, false)
+        alphabet_ipa.clone()
     };
 
-    if !covered_nasal
-        && nasal == Some(YesNo::Yes)
-        && let Some(mark) = &lang.defaults.nasal_mark
-    {
-        out.push_str(mark);
+    (out, best, alphabet_ipa)
+}
+
+fn apply_marks(
+    base: &str,
+    add_nasal: bool,
+    length: Option<SegmentLength>,
+    lang: &LanguagePronounceFile,
+) -> String {
+    let mut out = base.to_owned();
+    if add_nasal && let Some(mark) = &lang.defaults.nasal_mark {
+        if let Some(pos) = out.find('ː') {
+            out.insert_str(pos, mark);
+        } else {
+            out.push_str(mark);
+        }
+    }
+    match length {
+        Some(SegmentLength::Long) => {
+            if let Some(mark) = &lang.defaults.length_long_mark {
+                out.push_str(mark);
+            }
+        }
+        Some(SegmentLength::Overlong) => {
+            if let Some(mark) = &lang.defaults.length_overlong_mark {
+                out.push_str(mark);
+            }
+        }
+        Some(SegmentLength::Short) | None => {}
+    }
+    out
+}
+
+fn apply_input_substitutions(
+    word: &str,
+    trimmed: &str,
+    base_offset: usize,
+    subs: &[InputSubstitution],
+) -> (String, Vec<(usize, usize, usize, usize)>) {
+    if subs.is_empty() {
+        return (trimmed.to_owned(), Vec::new());
     }
 
-    if !covered_length {
-        match length {
-            Some(SegmentLength::Long) => {
-                if let Some(mark) = &lang.defaults.length_long_mark {
-                    out.push_str(mark);
-                }
+    let clusters = split_clusters(trimmed, base_offset);
+    let prepared: Vec<(Vec<String>, Vec<char>)> = subs
+        .iter()
+        .map(|s| {
+            let from_clusters: Vec<String> = split_clusters(&s.from, 0)
+                .into_iter()
+                .map(|(nfc_lower, _, _)| nfc_lower)
+                .collect();
+            let to_chars: Vec<char> = s.to.nfc().collect();
+            (from_clusters, to_chars)
+        })
+        .collect();
+
+    let mut seg_input = String::with_capacity(trimmed.len());
+    let mut char_map = Vec::with_capacity(clusters.len());
+    let mut idx = 0usize;
+
+    while idx < clusters.len() {
+        let mut matched: Option<(usize, &[char])> = None;
+        for (from_clusters, to_chars) in &prepared {
+            let k = from_clusters.len();
+            if k > 0
+                && idx + k <= clusters.len()
+                && from_clusters
+                    .iter()
+                    .zip(&clusters[idx..idx + k])
+                    .all(|(f, (c, _, _))| f == c)
+                && matched.is_none_or(|(best_k, _)| k > best_k)
+            {
+                matched = Some((k, to_chars.as_slice()));
             }
-            Some(SegmentLength::Overlong) => {
-                if let Some(mark) = &lang.defaults.length_overlong_mark {
-                    out.push_str(mark);
-                }
+        }
+
+        if let Some((k, to_chars)) = matched {
+            for (j, ch) in to_chars.iter().enumerate() {
+                let seg_start = seg_input.len();
+                seg_input.push(*ch);
+                let seg_end = seg_input.len();
+                let (_, orig_start, orig_end) = clusters[idx + j];
+                char_map.push((seg_start, seg_end, orig_start, orig_end));
             }
-            Some(SegmentLength::Short) | None => {}
+            idx += k;
+        } else {
+            let (_, orig_start, orig_end) = clusters[idx];
+            let seg_start = seg_input.len();
+            if let Some(slice) = word.get(orig_start..orig_end) {
+                seg_input.push_str(slice);
+            }
+            let seg_end = seg_input.len();
+            char_map.push((seg_start, seg_end, orig_start, orig_end));
+            idx += 1;
         }
     }
 
+    (seg_input, char_map)
+}
+
+fn split_clusters(text: &str, base_offset: usize) -> Vec<(String, usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for (byte_idx, ch) in text.char_indices() {
+        let end = byte_idx + ch.len_utf8();
+        if is_combining_mark(ch)
+            && let Some(last) = out.last_mut()
+        {
+            last.1 = end;
+        } else {
+            out.push((byte_idx, end));
+        }
+    }
+    out.into_iter()
+        .map(|(s, e)| {
+            let nfc_lower = text[s..e].nfc().collect::<String>().to_lowercase();
+            (nfc_lower, base_offset + s, base_offset + e)
+        })
+        .collect()
+}
+
+fn is_combining_mark(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F
+    )
+}
+
+fn map_span_back(
+    seg_span: Span,
+    char_map: &[(usize, usize, usize, usize)],
+    base_offset: usize,
+) -> Span {
+    if char_map.is_empty() {
+        return Span::new(seg_span.start + base_offset, seg_span.end + base_offset);
+    }
+    let start = char_map
+        .iter()
+        .find(|&&(_, seg_end, _, _)| seg_end > seg_span.start)
+        .map_or(seg_span.start + base_offset, |&(_, _, orig_start, _)| {
+            orig_start
+        });
+    let end = char_map
+        .iter()
+        .rev()
+        .find(|&&(seg_start, _, _, _)| seg_start < seg_span.end)
+        .map_or(seg_span.end + base_offset, |&(_, _, _, orig_end)| orig_end);
+    Span::new(start, end.max(start))
+}
+
+fn apply_inferred_prefix_boundaries(items: &mut Vec<WorkItem>, lang: &LanguagePronounceFile) {
+    let full_orig: String = items
+        .iter()
+        .filter_map(|it| match it {
+            WorkItem::Unit(seg) => Some(seg.original.as_str()),
+            WorkItem::Boundary(_) => None,
+        })
+        .collect();
+
+    for prule in &lang.stress.unstressed_prefixes {
+        if prule.only_with_boundary {
+            continue;
+        }
+        let prefix_lower = prule.prefix.nfc().collect::<String>().to_lowercase();
+        if prule
+            .exclude_words
+            .iter()
+            .any(|w| w.nfc().collect::<String>().to_lowercase() == full_orig)
+        {
+            continue;
+        }
+
+        let mut acc = String::new();
+        let mut end_idx = None;
+        for (i, item) in items.iter().enumerate() {
+            match item {
+                WorkItem::Boundary(_) => break,
+                WorkItem::Unit(seg) => {
+                    acc.push_str(&seg.original);
+                    if acc == prefix_lower {
+                        end_idx = Some(i + 1);
+                        break;
+                    }
+                    if !prefix_lower.starts_with(&acc) {
+                        break;
+                    }
+                }
+            }
+        }
+        let Some(end_idx) = end_idx else {
+            continue;
+        };
+        if end_idx >= items.len() {
+            continue;
+        }
+        if matches!(items[end_idx], WorkItem::Boundary(Boundary::Element)) {
+            return;
+        }
+
+        let remaining_vowels = items[end_idx..]
+            .iter()
+            .filter(|it| matches!(it, WorkItem::Unit(seg) if seg.class == SoundClass::Vowel))
+            .count();
+        if remaining_vowels < usize::from(prule.min_remaining_syllables) {
+            continue;
+        }
+
+        let safe_boundary = match &items[end_idx] {
+            WorkItem::Unit(seg) if seg.class == SoundClass::Vowel => {
+                // Do not split a prefix vowel from a short following vowel (e.g. Old English diphthongs ea, eo).
+                seg.features.length == Some(SegmentLength::Long)
+            }
+            WorkItem::Unit(_) => {
+                let mut cluster = Vec::new();
+                for it in &items[end_idx..] {
+                    match it {
+                        WorkItem::Unit(seg) if seg.class == SoundClass::Consonant => {
+                            cluster.push(seg);
+                        }
+                        _ => break,
+                    }
+                }
+                if cluster.len() == 1 {
+                    cluster[0].features.length != Some(SegmentLength::Long)
+                } else if cluster.len() >= 2 {
+                    lang.syllables.allowed_onsets.iter().any(|pat| {
+                        pat.len() == cluster.len()
+                            && pat.iter().zip(cluster.iter()).all(|(p, seg)| {
+                                let base_ipa = strip_length_mark(&seg.ipa);
+                                p == &seg.sound || p == &seg.ipa || p == base_ipa
+                            })
+                    })
+                } else {
+                    false
+                }
+            }
+            WorkItem::Boundary(_) => false,
+        };
+
+        if safe_boundary {
+            items.insert(end_idx, WorkItem::Boundary(Boundary::Element));
+            return;
+        }
+    }
+}
+
+fn enclosing_element_text(items: &[WorkItem], pos: usize) -> String {
+    let mut start = pos;
+    while start > 0 && !matches!(items[start - 1], WorkItem::Boundary(Boundary::Element)) {
+        start -= 1;
+    }
+    let mut end = pos;
+    while end < items.len() && !matches!(items[end], WorkItem::Boundary(Boundary::Element)) {
+        end += 1;
+    }
+    let mut out = String::new();
+    for item in &items[start..end] {
+        if let WorkItem::Unit(seg) = item {
+            out.push_str(&seg.original);
+        }
+    }
     out
+}
+
+fn word_guard_passes(guard: &WordGuard, elem_text: &str) -> bool {
+    if !guard.lacks_any_char.is_empty()
+        && guard.lacks_any_char.iter().any(|ch| {
+            let needle = ch.nfc().collect::<String>().to_lowercase();
+            elem_text.contains(needle.as_str())
+        })
+    {
+        return false;
+    }
+    if !guard.has_any_char.is_empty()
+        && !guard.has_any_char.iter().any(|ch| {
+            let needle = ch.nfc().collect::<String>().to_lowercase();
+            elem_text.contains(needle.as_str())
+        })
+    {
+        return false;
+    }
+    true
 }
 
 fn apply_sound_rule(
@@ -387,6 +674,10 @@ fn apply_sound_rule(
         if ok
             && match_left_context(items, idx, &rule.left)
             && match_right_context(items, idx + match_len, &rule.right)
+            && rule
+                .word_guard
+                .as_ref()
+                .is_none_or(|guard| word_guard_passes(guard, &enclosing_element_text(items, idx)))
         {
             let before = matched_segs
                 .iter()
@@ -424,18 +715,26 @@ fn apply_sound_rule(
                     idx += 1;
                 }
                 SoundRuleAction::Merge {
+                    sound,
                     ipa,
                     class,
                     features,
                     syllabic,
-                    diphthong: _,
+                    diphthong,
                 } => {
                     let mut merged_features = matched_segs[0].features.clone();
                     if let Some(ov) = features {
                         apply_feature_overrides(&mut merged_features, ov);
                     }
+                    let merged_sound = sound.clone().unwrap_or_else(|| {
+                        matched_segs
+                            .iter()
+                            .map(|s| s.sound.as_str())
+                            .collect::<Vec<_>>()
+                            .join("+")
+                    });
                     let merged = WorkItem::Unit(WorkSegment {
-                        sound: matched_segs[0].sound.clone(),
+                        sound: merged_sound,
                         ipa: ipa.clone(),
                         original: matched_segs
                             .iter()
@@ -444,6 +743,7 @@ fn apply_sound_rule(
                         class: class.unwrap_or(matched_segs[0].class),
                         features: merged_features,
                         syllabic: syllabic.unwrap_or(false),
+                        diphthong: diphthong.unwrap_or(false),
                         span: union_span,
                     });
                     items.splice(idx..idx + match_len, std::iter::once(merged));
@@ -473,6 +773,7 @@ fn apply_sound_rule(
                                 class: r.class,
                                 features: r.features.clone().unwrap_or_default(),
                                 syllabic: r.syllabic.unwrap_or(false),
+                                diphthong: r.diphthong.unwrap_or(false),
                                 span: union_span,
                             })
                         })
@@ -600,6 +901,11 @@ fn match_segment_pattern(seg: &WorkSegment, pat: &SegmentPattern, prev: &[WorkSe
     }
     if let Some(syl) = pat.syllabic
         && seg.syllabic != syl
+    {
+        return false;
+    }
+    if let Some(diph) = pat.diphthong
+        && seg.diphthong != diph
     {
         return false;
     }

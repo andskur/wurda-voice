@@ -19,5 +19,3 @@ jobs:
     uses: andskur/wurda-ci/.github/workflows/rust-ci.yml@e30060b6e307291ce3aa10aa59a82c4230a8a917
     with:
       wasm-args: "-p wurda-pronounce"
-      checkout-siblings: "wurda-alphabet"
-      alphabet-ref: "0cb7f8ddaba559301fd13a49c96b75b01c0ba37e"

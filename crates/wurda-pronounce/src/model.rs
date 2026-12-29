@@ -85,6 +85,19 @@ pub struct DefaultIpaEntry {
     pub sources: Vec<String>,
 }
 
+/// Pre-segmentation character substitution declared by a language file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputSubstitution {
+    /// Source substring matched in lowercased NFC input.
+    pub from: String,
+    /// Replacement string passed to `wurda-alphabet` (same character count as `from`).
+    pub to: String,
+    /// Plain-English explanation.
+    pub note: String,
+    /// Registered source IDs supporting this substitution.
+    pub sources: Vec<String>,
+}
+
 /// Default rendering settings for a language file.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct DefaultsConfig {
@@ -100,6 +113,9 @@ pub struct DefaultsConfig {
     /// Per-sound base IPA overrides.
     #[serde(default)]
     pub default_ipa: Vec<DefaultIpaEntry>,
+    /// Optional pre-segmentation substitutions preserving original input spans and slices.
+    #[serde(default)]
+    pub input_substitutions: Vec<InputSubstitution>,
 }
 
 /// Match pattern for a single working segment in Stage 1 or Stage 2.
@@ -153,6 +169,9 @@ pub struct SegmentPattern {
     /// Required syllabic flag.
     #[serde(default)]
     pub syllabic: Option<bool>,
+    /// Required diphthong flag.
+    #[serde(default)]
+    pub diphthong: Option<bool>,
     /// Require same sound ID as an earlier index in `match`.
     #[serde(default)]
     pub same_as: Option<u8>,
@@ -219,6 +238,9 @@ pub enum SoundRuleAction {
     },
     /// Merge two or three matched segments into one segment covering the union span.
     Merge {
+        /// Optional sound identifier for the merged segment (defaults to joined input IDs).
+        #[serde(default)]
+        sound: Option<String>,
         /// Merged IPA string.
         ipa: String,
         /// Optional class override (defaults to first matched segment's class).

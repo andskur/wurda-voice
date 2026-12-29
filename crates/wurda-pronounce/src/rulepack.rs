@@ -16,9 +16,11 @@
 use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
+use unicode_normalization::UnicodeNormalization;
+use wurda_alphabet::Alphabet;
 
 use crate::error::PronounceError;
-use crate::model::{DATA_FORMAT_VERSION, RulePackPayload, SoundRuleAction};
+use crate::model::{DATA_FORMAT_VERSION, RulePackPayload, SegmentPattern, SoundRuleAction};
 
 /// Magic bytes identifying a Wurda Pronounce rule pack.
 pub const RULE_PACK_MAGIC: &[u8; 8] = b"WURDAVP\0";
@@ -231,6 +233,33 @@ pub(crate) fn validate_payload(payload: &RulePackPayload) -> Result<(), Pronounc
             )?;
         }
 
+        for sub in &lang.defaults.input_substitutions {
+            check_sources(
+                &source_ids,
+                &sub.sources,
+                &lang.language,
+                &format!("input_substitutions '{}'", sub.from),
+            )?;
+            let from_len = sub.from.nfc().collect::<String>().chars().count();
+            let to_len = sub.to.nfc().collect::<String>().chars().count();
+            if from_len == 0 || to_len == 0 {
+                return Err(PronounceError::RulePack {
+                    detail: format!(
+                        "language '{}' input_substitutions: from and to must be non-empty",
+                        lang.language
+                    ),
+                });
+            }
+            if from_len != to_len {
+                return Err(PronounceError::RulePack {
+                    detail: format!(
+                        "language '{}' input_substitutions '{}': from ({from_len}) and to ({to_len}) must have the same character count",
+                        lang.language, sub.from
+                    ),
+                });
+            }
+        }
+
         let mut rule_ids = BTreeSet::new();
         for rule in &lang.sound_rule {
             if !rule_ids.insert(rule.id.as_str()) {
@@ -345,6 +374,190 @@ pub(crate) fn validate_payload(payload: &RulePackPayload) -> Result<(), Pronounc
         }
     }
 
+    Ok(())
+}
+
+/// Validates that all phonology profiles, sound IDs, `original` characters, and onset tokens
+/// in `payload` match the inventory provided by `alphabet`.
+pub(crate) fn validate_payload_against_alphabet(
+    payload: &RulePackPayload,
+    alphabet: &Alphabet,
+) -> Result<(), PronounceError> {
+    let alphabet_sounds: BTreeSet<&str> = alphabet.sounds().iter().map(|s| s.id.as_str()).collect();
+
+    for lang in &payload.languages {
+        if !alphabet
+            .phonology_profiles()
+            .iter()
+            .any(|p| p.id == lang.phonology_profile)
+        {
+            return Err(PronounceError::RulePack {
+                detail: format!(
+                    "language '{}': unknown phonology_profile '{}'",
+                    lang.language, lang.phonology_profile
+                ),
+            });
+        }
+
+        let mut sub_from_chars = BTreeSet::new();
+        for sub in &lang.defaults.input_substitutions {
+            if let Err(err) = alphabet.segment(&lang.phonology_profile, &sub.to, false) {
+                return Err(PronounceError::RulePack {
+                    detail: format!(
+                        "language '{}' input_substitutions '{}': replacement '{}' is not segmentable: {err}",
+                        lang.language, sub.from, sub.to
+                    ),
+                });
+            }
+            for ch in sub.from.nfc().collect::<String>().to_lowercase().chars() {
+                sub_from_chars.insert(ch);
+            }
+        }
+
+        for entry in &lang.defaults.default_ipa {
+            if !alphabet_sounds.contains(entry.sound.as_str()) {
+                return Err(PronounceError::RulePack {
+                    detail: format!(
+                        "language '{}' default_ipa: unknown sound id '{}'",
+                        lang.language, entry.sound
+                    ),
+                });
+            }
+        }
+
+        let mut known_sounds: BTreeSet<String> =
+            alphabet_sounds.iter().map(|s| (*s).to_owned()).collect();
+        let mut known_ipa: BTreeSet<String> =
+            alphabet.sounds().iter().map(|s| s.ipa.clone()).collect();
+        for entry in &lang.defaults.default_ipa {
+            known_ipa.insert(entry.ipa.trim_end_matches('ː').to_owned());
+            known_ipa.insert(entry.ipa.clone());
+        }
+        for rule in &lang.sound_rule {
+            match &rule.action {
+                SoundRuleAction::Merge { sound, ipa, .. } => {
+                    if let Some(s) = sound {
+                        known_sounds.insert(s.clone());
+                    }
+                    known_ipa.insert(ipa.trim_end_matches('ː').to_owned());
+                    known_ipa.insert(ipa.clone());
+                }
+                SoundRuleAction::Replace { segments } => {
+                    for seg in segments {
+                        known_sounds.insert(seg.sound.clone());
+                        known_ipa.insert(seg.ipa.trim_end_matches('ː').to_owned());
+                        known_ipa.insert(seg.ipa.clone());
+                    }
+                }
+                SoundRuleAction::SetIpa { ipa, .. } => {
+                    known_ipa.insert(ipa.trim_end_matches('ː').to_owned());
+                    known_ipa.insert(ipa.clone());
+                }
+                SoundRuleAction::Delete(_) | SoundRuleAction::Refuse { .. } => {}
+            }
+        }
+
+        for rule in &lang.sound_rule {
+            for pat in &rule.r#match {
+                check_segment_pattern(
+                    pat,
+                    alphabet,
+                    &lang.language,
+                    &lang.phonology_profile,
+                    &rule.id,
+                    &known_sounds,
+                    &sub_from_chars,
+                )?;
+            }
+            for ctx in rule.left.iter().chain(rule.right.iter()) {
+                check_segment_pattern(
+                    &ctx.segment,
+                    alphabet,
+                    &lang.language,
+                    &lang.phonology_profile,
+                    &rule.id,
+                    &known_sounds,
+                    &sub_from_chars,
+                )?;
+            }
+        }
+
+        for srule in &lang.syllables.syllabic_consonants {
+            check_segment_pattern(
+                &srule.r#match,
+                alphabet,
+                &lang.language,
+                &lang.phonology_profile,
+                &srule.id,
+                &known_sounds,
+                &sub_from_chars,
+            )?;
+            for ctx in srule.left.iter().chain(srule.right.iter()) {
+                check_segment_pattern(
+                    &ctx.segment,
+                    alphabet,
+                    &lang.language,
+                    &lang.phonology_profile,
+                    &srule.id,
+                    &known_sounds,
+                    &sub_from_chars,
+                )?;
+            }
+        }
+
+        for onset in &lang.syllables.allowed_onsets {
+            for tok in onset {
+                if !known_sounds.contains(tok) && !known_ipa.contains(tok) {
+                    return Err(PronounceError::RulePack {
+                        detail: format!(
+                            "language '{}' allowed_onsets: unknown sound or IPA token '{tok}'",
+                            lang.language
+                        ),
+                    });
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn check_segment_pattern(
+    pat: &SegmentPattern,
+    alphabet: &Alphabet,
+    language: &str,
+    profile: &str,
+    rule_id: &str,
+    known_sounds: &BTreeSet<String>,
+    sub_from_chars: &BTreeSet<char>,
+) -> Result<(), PronounceError> {
+    for sound in pat.sound.iter().chain(pat.not_sound.iter()) {
+        if !known_sounds.contains(sound) {
+            return Err(PronounceError::RulePack {
+                detail: format!(
+                    "language '{language}' rule '{rule_id}': unknown sound id '{sound}'"
+                ),
+            });
+        }
+    }
+    for orig in pat.original.iter().chain(pat.not_original.iter()) {
+        if alphabet.segment(profile, orig, false).is_ok() {
+            continue;
+        }
+        let lowered: String = orig.nfc().collect::<String>().to_lowercase();
+        let all_known = !lowered.is_empty()
+            && lowered.chars().all(|ch| {
+                sub_from_chars.contains(&ch)
+                    || alphabet.segment(profile, &ch.to_string(), false).is_ok()
+            });
+        if !all_known {
+            return Err(PronounceError::RulePack {
+                detail: format!(
+                    "language '{language}' rule '{rule_id}': unmapped original value '{orig}' for profile '{profile}'"
+                ),
+            });
+        }
+    }
     Ok(())
 }
 

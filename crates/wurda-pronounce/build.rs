@@ -48,17 +48,8 @@ fn main() {
         .unwrap_or_else(|err| panic!("compiled built-in rule pack failed verification: {err}"));
 
     let alphabet = wurda_alphabet::Alphabet::builtin();
-    for lang in &decoded.payload.languages {
-        assert!(
-            alphabet
-                .phonology_profiles()
-                .iter()
-                .any(|p| p.id == lang.phonology_profile),
-            "language '{}': unknown phonology_profile '{}'",
-            lang.language,
-            lang.phonology_profile
-        );
-    }
+    rulepack::validate_payload_against_alphabet(&decoded.payload, alphabet)
+        .unwrap_or_else(|err| panic!("built-in rule pack failed alphabet check: {err}"));
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let out_path = out_dir.join("builtin.wurda-vp");

@@ -15,9 +15,9 @@ pub mod authoring;
 pub use error::PronounceError;
 pub use model::{
     ContextBoundary, ContextPattern, DATA_FORMAT_VERSION, DefaultIpaEntry, DefaultsConfig,
-    LanguagePronounceFile, PackMetadataFile, ReplacementSegment, RulePackPayload, SegmentPattern,
-    SoundRule, SoundRuleAction, SourceDef, SourcesFile, StressConfig, SyllabicConsonantRule,
-    SyllablesConfig, UnstressedPrefixRule, WordGuard,
+    InputSubstitution, LanguagePronounceFile, PackMetadataFile, ReplacementSegment,
+    RulePackPayload, SegmentPattern, SoundRule, SoundRuleAction, SourceDef, SourcesFile,
+    StressConfig, SyllabicConsonantRule, SyllablesConfig, UnstressedPrefixRule, WordGuard,
 };
 pub use pronouncer::{
     BUILTIN_RULE_PACK, MAX_TEXT_RAW_BYTES, MAX_TEXT_WORDS, MAX_WORD_RAW_BYTES, PronounceStage,

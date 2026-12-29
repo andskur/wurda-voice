@@ -2,13 +2,25 @@ format_version = 1
 language = "got"
 phonology_profile = "got.wiktionary"
 version = "1.0.0"
-period_note = "Gothic with monophthongal ai and au following Braune and Heidermanns (2004)"
-sources = ["wiktionary-got", "braune-heidermanns-2004"]
+period_note = "Gothic reconstructed with monophthongal ai and au following Braune and Heidermanns (2004), Wright (1910), and Wiktionary"
+sources = ["wiktionary-got", "braune-heidermanns-2004", "wright-1910"]
 
 [defaults]
 length_long_mark = "ː"
 length_overlong_mark = "ːː"
 nasal_mark = "\u0303"
+
+[[defaults.input_substitutions]]
+from = "aí"
+to = "ai"
+note = "Edition acute accent on aí marks short /ɛ/ in Braune and Heidermanns (2004)"
+sources = ["braune-heidermanns-2004", "wright-1910"]
+
+[[defaults.input_substitutions]]
+from = "aú"
+to = "au"
+note = "Edition acute accent on aú marks short /ɔ/ in Braune and Heidermanns (2004)"
+sources = ["braune-heidermanns-2004", "wright-1910"]
 
 [[defaults.default_ipa]]
 sound = "g"
@@ -19,49 +31,164 @@ sources = ["ipa-handbook-1999"]
 [[defaults.default_ipa]]
 sound = "f"
 ipa = "f"
-note = "Gothic f is labiodental f"
+note = "Gothic f is transcribed as f following Wiktionary and Braune and Heidermanns (2004)"
+sources = ["wiktionary-got", "braune-heidermanns-2004"]
+
+[[defaults.default_ipa]]
+sound = "e"
+length = "short"
+ipa = "eː"
+note = "Gothic e is reconstructed as long eː following Braune and Heidermanns (2004)"
 sources = ["braune-heidermanns-2004", "wiktionary-got"]
 
 [[defaults.default_ipa]]
 sound = "e"
+length = "long"
 ipa = "eː"
-note = "Gothic e is always long eː"
+note = "Gothic ē is reconstructed as long eː following Braune and Heidermanns (2004)"
 sources = ["braune-heidermanns-2004", "wiktionary-got"]
 
 [[defaults.default_ipa]]
 sound = "o"
+length = "short"
 ipa = "oː"
-note = "Gothic o is always long oː"
+note = "Gothic o is reconstructed as long oː following Braune and Heidermanns (2004)"
 sources = ["braune-heidermanns-2004", "wiktionary-got"]
 
-[[sound_rule]]
-id = "got.h-to-h"
-note = "h at the start of a word or before a vowel is glottal h"
+[[defaults.default_ipa]]
+sound = "o"
+length = "long"
+ipa = "oː"
+note = "Gothic ō is reconstructed as long oː following Braune and Heidermanns (2004)"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
+
+[[defaults.default_ipa]]
+sound = "x"
+ipa = "h"
+note = "Gothic h is transcribed as glottal h following Braune and Heidermanns (2004) and Wright (1910)"
 sources = ["braune-heidermanns-2004", "wright-1910"]
-match = [{ sound = "x" }]
-right = [{ class = "vowel" }]
-action = { set_ipa = { ipa = "h" } }
+
+[[defaults.default_ipa]]
+sound = "xʷ"
+ipa = "ʍ"
+note = "Gothic ƕ is reconstructed as voiceless labiovelar fricative ʍ following Braune and Heidermanns (2004)"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
 
 [[sound_rule]]
-id = "got.au-monophthong"
-note = "au is a single vowel ɔ"
+id = "got.gg-nasal"
+note = "gg is reconstructed as velar nasal plus g (ŋɡ) following Braune and Heidermanns (2004)"
+sources = ["braune-heidermanns-2004", "wright-1910"]
+match = [{ sound = "g" }, { sound = "g" }]
+action = { replace = { segments = [
+    { sound = "ŋ", ipa = "ŋ", class = "consonant", features = { place = "velar", manner = "nasal", voice = "yes" } },
+    { sound = "g", ipa = "ɡ", class = "consonant", features = { place = "velar", manner = "stop", voice = "yes" } },
+] } }
+
+[[sound_rule]]
+id = "got.n-before-velar"
+note = "n before k or q is velar nasal ŋ according to Braune and Heidermanns (2004)"
+sources = ["braune-heidermanns-2004", "wright-1910"]
+match = [{ sound = "n", length = "short" }]
+right = [{ sound = ["k", "kʷ"] }]
+action = { set_ipa = { ipa = "ŋ", features = { place = "velar" } } }
+
+[[sound_rule]]
+id = "got.g-before-velar"
+note = "g before k or q is velar nasal ŋ according to Braune and Heidermanns (2004)"
+sources = ["braune-heidermanns-2004", "wright-1910"]
+match = [{ sound = "g", length = "short" }]
+right = [{ sound = ["k", "kʷ"] }]
+action = { set_ipa = { ipa = "ŋ", features = { place = "velar", manner = "nasal" } } }
+
+# Intervocalic voiced spirants following Braune and Heidermanns (2004) and Wiktionary.
+
+[[sound_rule]]
+id = "got.b-intervocalic"
+note = "b between vowels is reconstructed as bilabial fricative β following Braune and Heidermanns (2004)"
 sources = ["braune-heidermanns-2004", "wiktionary-got"]
-match = [{ sound = "a", length = "short" }, { sound = "u", length = "short" }]
+match = [{ sound = "b", length = "short" }]
+left = [{ class = "vowel" }]
+right = [{ class = "vowel" }]
+action = { set_ipa = { ipa = "β", features = { manner = "fricative" } } }
+
+[[sound_rule]]
+id = "got.d-intervocalic"
+note = "d between vowels is reconstructed as dental fricative ð following Braune and Heidermanns (2004)"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
+match = [{ sound = "d", length = "short" }]
+left = [{ class = "vowel" }]
+right = [{ class = "vowel" }]
+action = { set_ipa = { ipa = "ð", features = { manner = "fricative", place = "dental" } } }
+
+[[sound_rule]]
+id = "got.g-intervocalic"
+note = "g between vowels is reconstructed as velar fricative ɣ following Braune and Heidermanns (2004)"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
+match = [{ sound = "g", length = "short" }]
+left = [{ class = "vowel" }]
+right = [{ class = "vowel" }]
+action = { set_ipa = { ipa = "ɣ", features = { manner = "fricative" } } }
+
+# Gothic ai and au following Braune and Heidermanns (2004) and Wiktionary:
+# accented aí/aú and breaking before r, h, ƕ are short /ɛ/, /ɔ/; plain ai/au elsewhere are long /ɛː/, /ɔː/.
+
+[[sound_rule]]
+id = "got.au-accented"
+note = "aú is reconstructed as short single vowel ɔ following Braune and Heidermanns (2004)"
+sources = ["braune-heidermanns-2004", "wright-1910"]
+match = [{ sound = "a", length = "short" }, { sound = "u", length = "short", original = "ú" }]
 action = { merge = { ipa = "ɔ", class = "vowel", features = { height = "mid", backness = "back", round = "yes", length = "short" } } }
 
 [[sound_rule]]
-id = "got.ai-monophthong"
-note = "ai is a single vowel ɛ"
+id = "got.au-short-breaking"
+note = "au before r, h, or ƕ is reconstructed as short single vowel ɔ following Braune and Heidermanns (2004)"
+sources = ["braune-heidermanns-2004", "wright-1910"]
+match = [{ sound = "a", length = "short" }, { sound = "u", length = "short" }]
+right = [{ sound = ["r", "x", "xʷ"] }]
+action = { merge = { ipa = "ɔ", class = "vowel", features = { height = "mid", backness = "back", round = "yes", length = "short" } } }
+
+[[sound_rule]]
+id = "got.au-long"
+note = "plain au is reconstructed as long single vowel ɔː following Braune and Heidermanns (2004) and Wiktionary"
 sources = ["braune-heidermanns-2004", "wiktionary-got"]
-match = [{ sound = "a", length = "short" }, { sound = "i", length = "short" }]
+match = [{ sound = "a", length = "short" }, { sound = "u", length = "short" }]
+action = { merge = { ipa = "ɔː", class = "vowel", features = { height = "mid", backness = "back", round = "yes", length = "long" } } }
+
+[[sound_rule]]
+id = "got.ai-accented"
+note = "aí is reconstructed as short single vowel ɛ following Braune and Heidermanns (2004)"
+sources = ["braune-heidermanns-2004", "wright-1910"]
+match = [{ sound = "a", length = "short" }, { sound = "i", length = "short", original = "í" }]
 action = { merge = { ipa = "ɛ", class = "vowel", features = { height = "mid", backness = "front", round = "no", length = "short" } } }
 
 [[sound_rule]]
+id = "got.ai-short-breaking"
+note = "ai before r, h, or ƕ is reconstructed as short single vowel ɛ following Braune and Heidermanns (2004)"
+sources = ["braune-heidermanns-2004", "wright-1910"]
+match = [{ sound = "a", length = "short" }, { sound = "i", length = "short" }]
+right = [{ sound = ["r", "x", "xʷ"] }]
+action = { merge = { ipa = "ɛ", class = "vowel", features = { height = "mid", backness = "front", round = "no", length = "short" } } }
+
+[[sound_rule]]
+id = "got.ai-long"
+note = "plain ai is reconstructed as long single vowel ɛː following Braune and Heidermanns (2004) and Wiktionary"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
+match = [{ sound = "a", length = "short" }, { sound = "i", length = "short" }]
+action = { merge = { ipa = "ɛː", class = "vowel", features = { height = "mid", backness = "front", round = "no", length = "long" } } }
+
+[[sound_rule]]
 id = "got.ei-long-i"
-note = "ei represents long iː"
+note = "ei is reconstructed as long iː following Braune and Heidermanns (2004) and Wiktionary"
 sources = ["braune-heidermanns-2004", "wiktionary-got"]
 match = [{ sound = "e" }, { sound = "i", length = "short" }]
 action = { merge = { ipa = "iː", class = "vowel", features = { height = "high", backness = "front", round = "no", length = "long" } } }
+
+[[sound_rule]]
+id = "got.iu-diphthong"
+note = "iu is reconstructed as diphthong iu̯ following Braune and Heidermanns (2004) and Wiktionary"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
+match = [{ sound = "i", length = "short" }, { sound = "u", length = "short" }]
+action = { merge = { ipa = "iu̯", class = "vowel", diphthong = true } }
 
 [syllables]
 sources = ["braune-heidermanns-2004", "wiktionary-got"]
@@ -81,10 +208,10 @@ allowed_onsets = [
 
 [stress]
 sources = ["braune-heidermanns-2004", "wright-1910"]
-default_note = "primary stress falls on the first syllable"
+default_note = "primary stress is placed on the first syllable following Braune and Heidermanns (2004)"
 mark_monosyllable = false
 mark_secondary_in_compounds = true
-compound_note = "secondary stress falls on the first syllable of a later compound element"
+compound_note = "secondary stress is placed on the first syllable of a later compound element following Braune and Heidermanns (2004)"
 compound_sources = ["braune-heidermanns-2004"]
 
 [[stress.unstressed_prefixes]]
@@ -92,5 +219,13 @@ id = "got.prefix-ga"
 prefix = "ga"
 min_remaining_syllables = 1
 only_with_boundary = true
-note = "prefix ga- is unstressed before a compound boundary"
+note = "prefix ga- is unstressed before a compound boundary following Braune and Heidermanns (2004)"
+sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.prefix-af"
+prefix = "af"
+min_remaining_syllables = 1
+only_with_boundary = true
+note = "prefix af- is unstressed before a compound boundary following Braune and Heidermanns (2004)"
 sources = ["braune-heidermanns-2004"]

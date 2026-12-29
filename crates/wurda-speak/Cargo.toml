@@ -5,6 +5,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+# VOICE-STAGE-DEP: enable publishing after release approval
+publish = false
 readme = "README.md"
 description = "Offline speech synthesis from IPA for Wurda"
 keywords = ["speech", "tts", "ipa", "audio", "linguistics"]
