@@ -41,3 +41,56 @@ Why: Reuses the new `Alphabet::segment` API immediately without publishing crate
 Decision: CI passes `wasm-args: "-p wurda-pronounce"`.
 
 Why: `wurda-pronounce` is pure rules with no I/O or native libraries and stays wasm-compatible. `wurda-speak` will run offline speech models natively in a later change.
+
+## ONNX runtime choice: `ort` over `tract`
+
+Decision: `wurda-speak` uses `ort` (`2.0.0-rc.15`, ONNX Runtime 1.31) instead of `tract-onnx` (`0.23.12`).
+
+Measured comparison on macOS (Apple Silicon, FP32 reference pack):
+
+| Metric | `ort` `2.0.0-rc.15` | `tract-onnx` `0.23.12` |
+| --- | --- | --- |
+| Release build time | 28 s | 4 m 54 s |
+| Binary size | 26 MB | 27 MB |
+| `kokoro_d.onnx` | OK (3.0 to 3.4 s) | FAILED (`/text_encoder/TopK`: `TDim is not a number`) |
+| `wavlm_enc6.onnx` | OK (1.2 to 1.5 s) | OK (optimize+run 796 ms) |
+| `hifigan_vocoder.onnx` | OK (0.41 s) | OK (optimize+run 145 ms) |
+| Peak RSS (word / line) | 2.11 GB cold / 1.99 GB warm | 1.28 GB (without Kokoro) |
+| Platform support | macOS, Linux, Windows prebuilt binaries | Pure Rust (cannot run Kokoro) |
+
+Why: `tract-onnx` cannot optimize or execute `kokoro_d.onnx` due to dynamic `TopK` shape inference. `ort` runs all three networks cleanly, compiles 10x faster, produces a smaller binary, and supports macOS, Linux, and Windows.
+
+Note on `deny.toml`: `CDLA-Permissive-2.0` is added for build-time dependency `webpki-root-certs` (pulled in by `ureq` inside `ort-sys` when downloading ONNX Runtime).
+
+## Kokoro internal random noise and repeatability
+
+Decision: `scripts/build_voice_pack.py` replaces the two random nodes in `kokoro_d.onnx` (`RandomUniformLike` and `RandomNormalLike`) with fixed-seed deterministic constant subgraphs (`default_rng(0)` and a tiled `default_rng(1)` table), and `wurda-speak` sets `.with_auto_device(AutoDevicePolicy::PreferCPU)` with `CPU::default().build()` and 4 intra-op threads.
+
+Why:
+- Earlier runs with upstream `kokoro_d.onnx` varied between repeated calls (`cos = 0.955`), which also polluted the FP32 vs half-size comparison (`cos = 0.57` to `0.93`).
+- `ort` `2.0.0-rc.15` defaults to `AutoDevicePolicy::MaxEfficiency`, which automatically registered `CoreMLExecutionProvider` on macOS even when `CPU::default().build()` was passed. That caused WavLM identical-input parity to drift to `cos = 0.999777` (`max_abs = 1.81`), matching Python CoreML (`cos = 0.99999972`) rather than PyTorch/Python CPU (`cos = 0.9999999999`).
+- Setting `AutoDevicePolicy::PreferCPU` gives exact parity and faster startup:
+  - Pack load time: 26.5 s (CoreML partition compile) down to 1.6 s (CPU EP).
+  - `kokoro_24k` and `durations` parity vs Python CPU: `max_abs = 0.000000`, `cos = 1.00000000`.
+  - Identical-input WavLM parity vs Python CPU (`pgm_word` and `gallehus_line`): `max_abs = 0.000000`, `cos = 1.0000000000`.
+  - Remaining end-to-end difference: pure-Rust windowed-sinc 24 kHz to 16 kHz resampler vs Python `soxr` (`cos = 0.99974` / `0.99968`).
+  - Repeatability (`A -> B -> A` on final settings, same machine): bit-identical WAV SHA-256 (`fa8ee3141d79b1254b582475a4154928a6e5dab8330fa38500f4ea52bafae714`).
+  - Valid deterministic FP32 vs half-size (`thorsten_pool_f16.bin` + `hifigan_vocoder_f16.onnx`, 20 pairs): median waveform `cos = 0.999999` (min `0.972708` on `ofs` `thū`, max `1.000000`).
+
+## Single-word tuning and stage timings
+
+Decision: `SpeakSettings::default()` uses `speed = 0.85`, `r_symbol = 'r'`, `mix_alpha = 0.50`, `cut_pause_fraction = 0.40`, with stress marks moved immediately before the first vowel of each syllable and `ˈ` ensured on standalone monosyllables.
+
+50-word tuning sweep (Allosaurus/panphon weighted feature edit distance, rough guide only):
+- `cut_040` (`cut = 0.40`): avg WED `4.2158` (short/mono `4.1459`) -- selected
+- `base_r` (`cut = 0.55`): avg WED `4.3634` (short/mono `4.8482`)
+- `base_tap` (`r = ɾ`): avg WED `4.5644`
+- `alpha_065`: avg WED `4.6635`
+- `slow_075`: avg WED `4.8489`
+- `slow_068`: avg WED `5.2215`
+
+kNN-VC matching uses an 8-lane unrolled `chunks_exact(8)` dot product parallelized deterministically over disjoint query-frame slices via `std::thread::scope` (no `unsafe`), cutting `knn_ms` from ~4.7 s to ~0.3 s.
+
+Median per-stage timings (macOS ARM64 CPU EP, 4 intra-op threads):
+- Standalone word (n=50): Kokoro `2020.8 ms`, resample `2.5 ms`, WavLM `482.8 ms`, kNN-VC `312.7 ms`, HiFi-GAN `1227.8 ms`, total `4221.3 ms`. Peak RSS: `1055.7 MB`.
+- Line (n=10): Kokoro `1384.1 ms`, resample `2.2 ms`, WavLM `391.7 ms`, kNN-VC `283.8 ms`, HiFi-GAN `1014.6 ms`, total `2836.9 ms`. Peak RSS: `1216.5 MB`.
