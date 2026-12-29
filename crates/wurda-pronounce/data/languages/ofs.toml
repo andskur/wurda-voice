@@ -1,0 +1,71 @@
+format_version = 1
+language = "ofs"
+phonology_profile = "ofs.wiktionary"
+version = "1.0.0"
+period_note = "Old Frisian starter rules following Bremmer (2009); unmacroned vowel length is refused"
+sources = ["wiktionary-ofs", "bremmer-2009", "richthofen-1840"]
+
+[defaults]
+length_long_mark = "ː"
+length_overlong_mark = "ːː"
+nasal_mark = "\u0303"
+
+[[defaults.default_ipa]]
+sound = "a"
+ipa = "ɑ"
+note = "Old Frisian a is back ɑ"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+
+[[defaults.default_ipa]]
+sound = "f"
+ipa = "f"
+note = "Old Frisian voiceless f is labiodental f"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+
+[[defaults.default_ipa]]
+sound = "g"
+ipa = "ɡ"
+note = "IPA script g"
+sources = ["ipa-handbook-1999"]
+
+[[sound_rule]]
+id = "ofs.unmarked-vowel-length"
+note = "Spelling without macrons does not decide vowel length in an open syllable"
+sources = ["richthofen-1840", "bremmer-2009"]
+match = [{ class = "vowel", length = "short" }]
+right = [{ class = "consonant" }, { class = "vowel" }]
+word_guard = { lacks_any_char = ["ā", "ē", "ī", "ō", "ū", "ǣ"] }
+action = { refuse = { reason = "vowel length is not marked in this spelling" } }
+
+[[sound_rule]]
+id = "ofs.h-initial"
+note = "h before a vowel is glottal h"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "x" }]
+left = [{ boundary = "#" }]
+right = [{ class = "vowel" }]
+action = { set_ipa = { ipa = "h" } }
+
+[syllables]
+sources = ["bremmer-2009", "wiktionary-ofs"]
+mark_boundaries = true
+split_geminates = false
+allowed_onsets = [
+    ["p", "r"], ["p", "l"],
+    ["t", "r"], ["t", "w"],
+    ["k", "r"], ["k", "l"], ["k", "w"],
+    ["b", "r"], ["b", "l"],
+    ["d", "r"], ["d", "w"],
+    ["g", "r"], ["g", "l"],
+    ["f", "r"], ["f", "l"],
+    ["θ", "r"], ["θ", "w"],
+    ["s", "p"], ["s", "t"], ["s", "k"], ["s", "l"], ["s", "m"], ["s", "n"], ["s", "w"],
+]
+
+[stress]
+sources = ["bremmer-2009"]
+default_note = "primary stress falls on the first syllable"
+mark_monosyllable = false
+mark_secondary_in_compounds = true
+compound_note = "secondary stress falls on the first syllable of a later compound element"
+compound_sources = ["bremmer-2009"]

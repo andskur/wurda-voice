@@ -1,0 +1,125 @@
+format_version = 1
+language = "gem-pro"
+phonology_profile = "gem-pro.wiktionary"
+version = "1.0.0"
+period_note = "Reconstructed Proto-Germanic following Wiktionary and Ringe (2017)"
+sources = ["wiktionary-gem-pro", "ringe-2017"]
+
+[defaults]
+length_long_mark = "ː"
+length_overlong_mark = "ːː"
+nasal_mark = "\u0303"
+
+[[defaults.default_ipa]]
+sound = "a"
+ipa = "ɑ"
+note = "Proto-Germanic low vowel is back ɑ"
+sources = ["wiktionary-gem-pro", "ringe-2017"]
+
+[[defaults.default_ipa]]
+sound = "g"
+ipa = "ɡ"
+note = "IPA script g"
+sources = ["ipa-handbook-1999"]
+
+[[defaults.default_ipa]]
+sound = "f"
+ipa = "ɸ"
+note = "Proto-Germanic f is bilabial ɸ"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+
+[[defaults.default_ipa]]
+sound = "o"
+length = "long"
+ipa = "ɔː"
+note = "Long o is open-mid back rounded ɔː"
+sources = ["wiktionary-gem-pro"]
+
+[[defaults.default_ipa]]
+sound = "o"
+length = "overlong"
+ipa = "ɔːː"
+note = "Overlong o is ɔːː"
+sources = ["wiktionary-gem-pro"]
+
+[[defaults.default_ipa]]
+sound = "ɛ"
+length = "long"
+ipa = "ɛː"
+note = "ē1 is open-mid front ɛː"
+sources = ["wiktionary-gem-pro", "ringe-2017"]
+
+[[sound_rule]]
+id = "gem.g-initial"
+note = "g at the start of a word is soft ɣ"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "g" }]
+left = [{ boundary = "#" }]
+action = { set_ipa = { ipa = "ɣ", features = { manner = "fricative" } } }
+
+[[sound_rule]]
+id = "gem.g-element-initial"
+note = "g at the start of a compound element is soft ɣ"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "g" }]
+left = [{ boundary = "+" }]
+action = { set_ipa = { ipa = "ɣ", features = { manner = "fricative" } } }
+
+[[sound_rule]]
+id = "gem.b-intervocalic"
+note = "b between vowels is bilabial fricative β"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "b", length = "short" }]
+left = [{ class = "vowel" }]
+right = [{ class = "vowel" }]
+action = { set_ipa = { ipa = "β", features = { manner = "fricative" } } }
+
+[[sound_rule]]
+id = "gem.d-intervocalic"
+note = "d between vowels is dental fricative ð"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "d", length = "short" }]
+left = [{ class = "vowel" }]
+right = [{ class = "vowel" }]
+action = { set_ipa = { ipa = "ð", features = { manner = "fricative", place = "dental" } } }
+
+[[sound_rule]]
+id = "gem.g-intervocalic"
+note = "g between vowels is velar fricative ɣ"
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+match = [{ sound = "g", length = "short" }]
+left = [{ class = "vowel" }]
+right = [{ class = "vowel" }]
+action = { set_ipa = { ipa = "ɣ", features = { manner = "fricative" } } }
+
+[syllables]
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+mark_boundaries = true
+split_geminates = true
+allowed_onsets = [
+    ["p", "r"], ["p", "l"],
+    ["t", "r"], ["t", "w"],
+    ["k", "r"], ["k", "l"], ["k", "w"],
+    ["b", "r"], ["b", "l"],
+    ["d", "r"], ["d", "w"],
+    ["g", "r"], ["g", "l"], ["g", "w"],
+    ["f", "r"], ["f", "l"],
+    ["θ", "r"], ["θ", "w"],
+    ["x", "r"], ["x", "l"], ["x", "n"], ["x", "w"],
+]
+
+[stress]
+sources = ["ringe-2017", "wiktionary-gem-pro"]
+default_note = "primary stress falls on the first syllable"
+mark_monosyllable = false
+mark_secondary_in_compounds = true
+compound_note = "secondary stress falls on the first syllable of a later compound element"
+compound_sources = ["ringe-2017"]
+
+[[stress.unstressed_prefixes]]
+id = "gem.prefix-ga"
+prefix = "ga"
+min_remaining_syllables = 1
+only_with_boundary = true
+note = "prefix ga- is unstressed before a compound boundary"
+sources = ["ringe-2017"]

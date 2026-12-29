@@ -1,0 +1,96 @@
+format_version = 1
+language = "got"
+phonology_profile = "got.wiktionary"
+version = "1.0.0"
+period_note = "Gothic with monophthongal ai and au following Braune and Heidermanns (2004)"
+sources = ["wiktionary-got", "braune-heidermanns-2004"]
+
+[defaults]
+length_long_mark = "ː"
+length_overlong_mark = "ːː"
+nasal_mark = "\u0303"
+
+[[defaults.default_ipa]]
+sound = "g"
+ipa = "ɡ"
+note = "IPA script g"
+sources = ["ipa-handbook-1999"]
+
+[[defaults.default_ipa]]
+sound = "f"
+ipa = "f"
+note = "Gothic f is labiodental f"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
+
+[[defaults.default_ipa]]
+sound = "e"
+ipa = "eː"
+note = "Gothic e is always long eː"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
+
+[[defaults.default_ipa]]
+sound = "o"
+ipa = "oː"
+note = "Gothic o is always long oː"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
+
+[[sound_rule]]
+id = "got.h-to-h"
+note = "h at the start of a word or before a vowel is glottal h"
+sources = ["braune-heidermanns-2004", "wright-1910"]
+match = [{ sound = "x" }]
+right = [{ class = "vowel" }]
+action = { set_ipa = { ipa = "h" } }
+
+[[sound_rule]]
+id = "got.au-monophthong"
+note = "au is a single vowel ɔ"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
+match = [{ sound = "a", length = "short" }, { sound = "u", length = "short" }]
+action = { merge = { ipa = "ɔ", class = "vowel", features = { height = "mid", backness = "back", round = "yes", length = "short" } } }
+
+[[sound_rule]]
+id = "got.ai-monophthong"
+note = "ai is a single vowel ɛ"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
+match = [{ sound = "a", length = "short" }, { sound = "i", length = "short" }]
+action = { merge = { ipa = "ɛ", class = "vowel", features = { height = "mid", backness = "front", round = "no", length = "short" } } }
+
+[[sound_rule]]
+id = "got.ei-long-i"
+note = "ei represents long iː"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
+match = [{ sound = "e" }, { sound = "i", length = "short" }]
+action = { merge = { ipa = "iː", class = "vowel", features = { height = "high", backness = "front", round = "no", length = "long" } } }
+
+[syllables]
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
+mark_boundaries = false
+split_geminates = false
+allowed_onsets = [
+    ["p", "r"], ["p", "l"],
+    ["t", "r"], ["t", "w"],
+    ["k", "r"], ["k", "l"],
+    ["b", "r"], ["b", "l"],
+    ["d", "r"], ["d", "w"],
+    ["g", "r"], ["g", "l"],
+    ["f", "r"], ["f", "l"],
+    ["θ", "r"], ["θ", "w"],
+    ["s", "p"], ["s", "t"], ["s", "k"], ["s", "l"], ["s", "m"], ["s", "n"], ["s", "w"],
+]
+
+[stress]
+sources = ["braune-heidermanns-2004", "wright-1910"]
+default_note = "primary stress falls on the first syllable"
+mark_monosyllable = false
+mark_secondary_in_compounds = true
+compound_note = "secondary stress falls on the first syllable of a later compound element"
+compound_sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.prefix-ga"
+prefix = "ga"
+min_remaining_syllables = 1
+only_with_boundary = true
+note = "prefix ga- is unstressed before a compound boundary"
+sources = ["braune-heidermanns-2004"]

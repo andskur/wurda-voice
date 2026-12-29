@@ -1,0 +1,893 @@
+//! Four-stage deterministic pronunciation engine:
+//! Segment (via `wurda-alphabet`) -> Sound rules -> Syllables -> Stress.
+
+use unicode_normalization::UnicodeNormalization;
+use wurda_alphabet::{
+    Alphabet, Boundary, FeatureSet, PhonologyUnitKind, SegmentLength, SoundClass, Span, YesNo,
+};
+
+use crate::error::PronounceError;
+use crate::model::{
+    ContextBoundary, ContextPattern, LanguagePronounceFile, SegmentPattern, SoundRule,
+    SoundRuleAction,
+};
+use crate::pronouncer::{
+    PronounceStage, PronounceTraceStep, PronouncedWord, PronunciationLabel, StressLevel, Syllable,
+    UndecidedWord, WordPronunciation,
+};
+
+#[derive(Debug, Clone)]
+enum WorkItem {
+    Unit(WorkSegment),
+    Boundary(Boundary),
+}
+
+#[derive(Debug, Clone)]
+struct WorkSegment {
+    sound: String,
+    ipa: String,
+    original: String,
+    class: SoundClass,
+    features: FeatureSet,
+    syllabic: bool,
+    span: Span,
+}
+
+impl WorkSegment {
+    fn is_voiced(&self) -> bool {
+        self.class == SoundClass::Vowel || self.features.voice == Some(YesNo::Yes)
+    }
+
+    fn is_nucleus(&self) -> bool {
+        self.class == SoundClass::Vowel || self.syllabic
+    }
+}
+
+#[derive(Debug, Clone)]
+struct SyllPart {
+    ipa: String,
+    is_nucleus: bool,
+    sound: String,
+    features: FeatureSet,
+    span: Span,
+}
+
+pub(crate) fn pronounce_single_word(
+    alphabet: &Alphabet,
+    lang: &LanguagePronounceFile,
+    word: &str,
+) -> Result<WordPronunciation, PronounceError> {
+    let segmented = alphabet.segment(&lang.phonology_profile, word, true)?;
+    let normalised = segmented.normalised_text.clone();
+    let mut trace = Vec::new();
+
+    let mut items = Vec::with_capacity(segmented.units.len());
+    for unit in segmented.units {
+        match unit.kind {
+            PhonologyUnitKind::Boundary(b) => {
+                if b == Boundary::Word {
+                    return Err(PronounceError::Alphabet(
+                        "unexpected word boundary inside single word".to_owned(),
+                    ));
+                }
+                items.push(WorkItem::Boundary(b));
+            }
+            PhonologyUnitKind::Sound {
+                id,
+                class,
+                features,
+            } => {
+                let raw_slice = word.get(unit.span.start..unit.span.end).unwrap_or("");
+                let original = raw_slice.nfc().collect::<String>().to_lowercase();
+                let ipa = default_segment_ipa(alphabet, lang, &id, &features);
+                items.push(WorkItem::Unit(WorkSegment {
+                    sound: id,
+                    ipa,
+                    original,
+                    class,
+                    features,
+                    syllabic: false,
+                    span: unit.span,
+                }));
+            }
+        }
+    }
+
+    let full_span = Span::new(0, word.len());
+    trace.push(PronounceTraceStep {
+        stage: PronounceStage::Segment,
+        rule: format!("{}.segment", lang.language),
+        note: format!("sounds from {normalised}"),
+        before: word.to_owned(),
+        after: format_items_ipa(&items),
+        span: full_span,
+        sources: lang.sources.clone(),
+    });
+
+    // Stage 1: ordered contextual sound and refusal rules.
+    for rule in &lang.sound_rule {
+        if let Some(guard) = &rule.word_guard {
+            if !guard.lacks_any_char.is_empty()
+                && guard
+                    .lacks_any_char
+                    .iter()
+                    .any(|ch| normalised.contains(ch.as_str()))
+            {
+                continue;
+            }
+            if !guard.has_any_char.is_empty()
+                && !guard
+                    .has_any_char
+                    .iter()
+                    .any(|ch| normalised.contains(ch.as_str()))
+            {
+                continue;
+            }
+        }
+
+        if let Some(undecided) = apply_sound_rule(&mut items, rule, lang, word, &mut trace) {
+            return Ok(WordPronunciation::Undecided(undecided));
+        }
+    }
+
+    // Stage 2: syllabic consonant rules.
+    for srule in &lang.syllables.syllabic_consonants {
+        let mut idx = 0usize;
+        while idx < items.len() {
+            let matched = match &items[idx] {
+                WorkItem::Unit(seg) => {
+                    match_segment_pattern(seg, &srule.r#match, &[])
+                        && match_left_context(&items, idx, &srule.left)
+                        && match_right_context(&items, idx + 1, &srule.right)
+                }
+                WorkItem::Boundary(_) => false,
+            };
+            if matched && let WorkItem::Unit(seg) = &mut items[idx] {
+                let before = seg.ipa.clone();
+                let span = seg.span;
+                seg.ipa = srule.ipa.clone();
+                seg.syllabic = true;
+                trace.push(PronounceTraceStep {
+                    stage: PronounceStage::Syllable,
+                    rule: srule.id.clone(),
+                    note: srule.note.clone(),
+                    before,
+                    after: seg.ipa.clone(),
+                    span,
+                    sources: srule.sources.clone(),
+                });
+            }
+            idx += 1;
+        }
+    }
+
+    // Split into compound elements at `+` boundaries and syllabify each element.
+    let elements = split_into_elements(&items);
+    let mut syllables: Vec<(Syllable, usize, bool)> = Vec::new();
+    // tuple: (Syllable, element_idx, is_first_in_element)
+    let mut element_spans: Vec<Span> = Vec::new();
+    let mut element_texts: Vec<String> = Vec::new();
+
+    for (elem_idx, elem_items) in elements.iter().enumerate() {
+        if elem_items.is_empty() {
+            continue;
+        }
+        let elem_span = Span::new(
+            elem_items.first().map_or(0, |s| s.span.start),
+            elem_items.last().map_or(0, |s| s.span.end),
+        );
+        let elem_text = word
+            .get(elem_span.start..elem_span.end)
+            .unwrap_or("")
+            .nfc()
+            .collect::<String>()
+            .to_lowercase();
+        element_spans.push(elem_span);
+        element_texts.push(elem_text);
+
+        let elem_sylls = syllabify_element(elem_items, lang);
+        for (syll_idx, syll) in elem_sylls.into_iter().enumerate() {
+            syllables.push((syll, elem_idx, syll_idx == 0));
+        }
+    }
+
+    // Stage 3: stress assignment.
+    let total_syllables = syllables.len();
+    if total_syllables > 0 {
+        let mut primary_idx = 0usize;
+        let first_elem_text = element_texts.first().map(String::as_str).unwrap_or("");
+        let first_elem_syll_count = syllables.iter().filter(|(_, e, _)| *e == 0).count();
+        let has_compound_boundary = elements.len() > 1;
+
+        for prule in &lang.stress.unstressed_prefixes {
+            let prefix_lower = prule.prefix.nfc().collect::<String>().to_lowercase();
+            if prule
+                .exclude_words
+                .iter()
+                .any(|w| w.nfc().collect::<String>().to_lowercase() == normalised)
+            {
+                continue;
+            }
+            let matched = if prule.only_with_boundary {
+                has_compound_boundary
+                    && first_elem_text == prefix_lower
+                    && (total_syllables.saturating_sub(first_elem_syll_count))
+                        >= usize::from(prule.min_remaining_syllables)
+            } else {
+                normalised.starts_with(&prefix_lower)
+                    && first_elem_syll_count > usize::from(prule.min_remaining_syllables)
+            };
+
+            if matched {
+                let target_idx = if prule.only_with_boundary {
+                    first_elem_syll_count
+                } else {
+                    1
+                };
+                if target_idx < total_syllables {
+                    primary_idx = target_idx;
+                    trace.push(PronounceTraceStep {
+                        stage: PronounceStage::Stress,
+                        rule: prule.id.clone(),
+                        note: prule.note.clone(),
+                        before: normalised.clone(),
+                        after: syllables[primary_idx].0.ipa.clone(),
+                        span: syllables[primary_idx].0.span,
+                        sources: prule.sources.clone(),
+                    });
+                    break;
+                }
+            }
+        }
+
+        let primary_from_prefix = primary_idx != 0;
+        syllables[primary_idx].0.stress = StressLevel::Primary;
+        if !primary_from_prefix && (total_syllables > 1 || lang.stress.mark_monosyllable) {
+            trace.push(PronounceTraceStep {
+                stage: PronounceStage::Stress,
+                rule: format!("{}.stress.initial", lang.language),
+                note: lang.stress.default_note.clone(),
+                before: syllables[primary_idx].0.ipa.clone(),
+                after: format!("ˈ{}", syllables[primary_idx].0.ipa),
+                span: syllables[primary_idx].0.span,
+                sources: lang.stress.sources.clone(),
+            });
+        }
+
+        if lang.stress.mark_secondary_in_compounds && elements.len() > 1 {
+            for (idx, (syll, elem_idx, first_in_elem)) in syllables.iter_mut().enumerate() {
+                if *elem_idx > 0
+                    && *first_in_elem
+                    && idx != primary_idx
+                    && syll.stress == StressLevel::Unstressed
+                {
+                    syll.stress = StressLevel::Secondary;
+                    trace.push(PronounceTraceStep {
+                        stage: PronounceStage::Stress,
+                        rule: format!("{}.stress.compound", lang.language),
+                        note: lang.stress.compound_note.clone(),
+                        before: syll.ipa.clone(),
+                        after: format!("ˌ{}", syll.ipa),
+                        span: syll.span,
+                        sources: lang.stress.compound_sources.clone(),
+                    });
+                }
+            }
+        }
+    }
+
+    let final_syllables: Vec<Syllable> = syllables.into_iter().map(|(s, _, _)| s).collect();
+    let ipa = format_syllables(
+        &final_syllables,
+        lang.syllables.mark_boundaries,
+        lang.stress.mark_monosyllable,
+    );
+
+    Ok(WordPronunciation::Pronounced(PronouncedWord {
+        input: word.to_owned(),
+        language: lang.language.clone(),
+        ipa,
+        label: PronunciationLabel::Reconstructed,
+        syllables: final_syllables,
+        trace,
+    }))
+}
+
+fn default_segment_ipa(
+    alphabet: &Alphabet,
+    lang: &LanguagePronounceFile,
+    sound_id: &str,
+    features: &FeatureSet,
+) -> String {
+    let length = features.length;
+    let nasal = features.nasal;
+
+    let best = lang
+        .defaults
+        .default_ipa
+        .iter()
+        .filter(|e| {
+            e.sound == sound_id
+                && (e.length.is_none() || e.length == length)
+                && (e.nasal.is_none() || e.nasal == nasal)
+        })
+        .max_by_key(|e| (e.length.is_some() as u8) + (e.nasal.is_some() as u8));
+
+    let (mut out, covered_length, covered_nasal) = if let Some(entry) = best {
+        (
+            entry.ipa.clone(),
+            entry.length.is_some(),
+            entry.nasal.is_some(),
+        )
+    } else {
+        let base = alphabet
+            .sounds()
+            .iter()
+            .find(|s| s.id == sound_id)
+            .map(|s| s.ipa.as_str())
+            .unwrap_or(sound_id);
+        (base.to_owned(), false, false)
+    };
+
+    if !covered_nasal
+        && nasal == Some(YesNo::Yes)
+        && let Some(mark) = &lang.defaults.nasal_mark
+    {
+        out.push_str(mark);
+    }
+
+    if !covered_length {
+        match length {
+            Some(SegmentLength::Long) => {
+                if let Some(mark) = &lang.defaults.length_long_mark {
+                    out.push_str(mark);
+                }
+            }
+            Some(SegmentLength::Overlong) => {
+                if let Some(mark) = &lang.defaults.length_overlong_mark {
+                    out.push_str(mark);
+                }
+            }
+            Some(SegmentLength::Short) | None => {}
+        }
+    }
+
+    out
+}
+
+fn apply_sound_rule(
+    items: &mut Vec<WorkItem>,
+    rule: &SoundRule,
+    lang: &LanguagePronounceFile,
+    word: &str,
+    trace: &mut Vec<PronounceTraceStep>,
+) -> Option<UndecidedWord> {
+    let match_len = rule.r#match.len();
+    let mut idx = 0usize;
+
+    while idx + match_len <= items.len() {
+        let mut matched_segs = Vec::with_capacity(match_len);
+        let mut ok = true;
+        for offset in 0..match_len {
+            match &items[idx + offset] {
+                WorkItem::Unit(seg) => {
+                    if !match_segment_pattern(seg, &rule.r#match[offset], &matched_segs) {
+                        ok = false;
+                        break;
+                    }
+                    matched_segs.push(seg.clone());
+                }
+                WorkItem::Boundary(_) => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+
+        if ok
+            && match_left_context(items, idx, &rule.left)
+            && match_right_context(items, idx + match_len, &rule.right)
+        {
+            let before = matched_segs
+                .iter()
+                .map(|s| s.ipa.as_str())
+                .collect::<String>();
+            let union_span = Span::new(
+                matched_segs[0].span.start,
+                matched_segs[matched_segs.len() - 1].span.end,
+            );
+
+            match &rule.action {
+                SoundRuleAction::SetIpa {
+                    ipa,
+                    features,
+                    syllabic,
+                } => {
+                    if let WorkItem::Unit(seg) = &mut items[idx] {
+                        seg.ipa = ipa.clone();
+                        if let Some(ov) = features {
+                            apply_feature_overrides(&mut seg.features, ov);
+                        }
+                        if let Some(syl) = syllabic {
+                            seg.syllabic = *syl;
+                        }
+                    }
+                    trace.push(PronounceTraceStep {
+                        stage: PronounceStage::Sound,
+                        rule: rule.id.clone(),
+                        note: rule.note.clone(),
+                        before,
+                        after: ipa.clone(),
+                        span: union_span,
+                        sources: rule.sources.clone(),
+                    });
+                    idx += 1;
+                }
+                SoundRuleAction::Merge {
+                    ipa,
+                    class,
+                    features,
+                    syllabic,
+                    diphthong: _,
+                } => {
+                    let mut merged_features = matched_segs[0].features.clone();
+                    if let Some(ov) = features {
+                        apply_feature_overrides(&mut merged_features, ov);
+                    }
+                    let merged = WorkItem::Unit(WorkSegment {
+                        sound: matched_segs[0].sound.clone(),
+                        ipa: ipa.clone(),
+                        original: matched_segs
+                            .iter()
+                            .map(|s| s.original.as_str())
+                            .collect::<String>(),
+                        class: class.unwrap_or(matched_segs[0].class),
+                        features: merged_features,
+                        syllabic: syllabic.unwrap_or(false),
+                        span: union_span,
+                    });
+                    items.splice(idx..idx + match_len, std::iter::once(merged));
+                    trace.push(PronounceTraceStep {
+                        stage: PronounceStage::Sound,
+                        rule: rule.id.clone(),
+                        note: rule.note.clone(),
+                        before,
+                        after: ipa.clone(),
+                        span: union_span,
+                        sources: rule.sources.clone(),
+                    });
+                    idx += 1;
+                }
+                SoundRuleAction::Replace { segments } => {
+                    let orig = matched_segs
+                        .iter()
+                        .map(|s| s.original.as_str())
+                        .collect::<String>();
+                    let replacement: Vec<WorkItem> = segments
+                        .iter()
+                        .map(|r| {
+                            WorkItem::Unit(WorkSegment {
+                                sound: r.sound.clone(),
+                                ipa: r.ipa.clone(),
+                                original: orig.clone(),
+                                class: r.class,
+                                features: r.features.clone().unwrap_or_default(),
+                                syllabic: r.syllabic.unwrap_or(false),
+                                span: union_span,
+                            })
+                        })
+                        .collect();
+                    let after = segments.iter().map(|s| s.ipa.as_str()).collect::<String>();
+                    let step_len = replacement.len().max(1);
+                    items.splice(idx..idx + match_len, replacement);
+                    trace.push(PronounceTraceStep {
+                        stage: PronounceStage::Sound,
+                        rule: rule.id.clone(),
+                        note: rule.note.clone(),
+                        before,
+                        after,
+                        span: union_span,
+                        sources: rule.sources.clone(),
+                    });
+                    idx += step_len;
+                }
+                SoundRuleAction::Delete(_) => {
+                    items.drain(idx..idx + match_len);
+                    trace.push(PronounceTraceStep {
+                        stage: PronounceStage::Sound,
+                        rule: rule.id.clone(),
+                        note: rule.note.clone(),
+                        before,
+                        after: String::new(),
+                        span: union_span,
+                        sources: rule.sources.clone(),
+                    });
+                }
+                SoundRuleAction::Refuse { reason } => {
+                    trace.push(PronounceTraceStep {
+                        stage: PronounceStage::Refuse,
+                        rule: rule.id.clone(),
+                        note: reason.clone(),
+                        before,
+                        after: String::new(),
+                        span: union_span,
+                        sources: rule.sources.clone(),
+                    });
+                    return Some(UndecidedWord {
+                        input: word.to_owned(),
+                        language: lang.language.clone(),
+                        rule: rule.id.clone(),
+                        reason: reason.clone(),
+                        span: Some(union_span),
+                        sources: rule.sources.clone(),
+                        trace: std::mem::take(trace),
+                    });
+                }
+            }
+        } else {
+            idx += 1;
+        }
+    }
+
+    None
+}
+
+fn match_segment_pattern(seg: &WorkSegment, pat: &SegmentPattern, prev: &[WorkSegment]) -> bool {
+    if !pat.sound.is_empty() && !pat.sound.iter().any(|s| s == &seg.sound) {
+        return false;
+    }
+    if pat.not_sound.iter().any(|s| s == &seg.sound) {
+        return false;
+    }
+    if !pat.ipa.is_empty() && !pat.ipa.iter().any(|s| s == &seg.ipa) {
+        return false;
+    }
+    if !pat.original.is_empty() && !pat.original.iter().any(|s| s == &seg.original) {
+        return false;
+    }
+    if pat.not_original.iter().any(|s| s == &seg.original) {
+        return false;
+    }
+    if let Some(c) = pat.class
+        && seg.class != c
+    {
+        return false;
+    }
+    if let Some(h) = pat.height
+        && seg.features.height != Some(h)
+    {
+        return false;
+    }
+    if let Some(b) = pat.backness
+        && seg.features.backness != Some(b)
+    {
+        return false;
+    }
+    if let Some(r) = pat.round
+        && seg.features.round != Some(r)
+    {
+        return false;
+    }
+    if let Some(l) = pat.length
+        && seg.features.length != Some(l)
+    {
+        return false;
+    }
+    if let Some(n) = pat.nasal
+        && seg.features.nasal != Some(n)
+    {
+        return false;
+    }
+    if let Some(p) = pat.place
+        && seg.features.place != Some(p)
+    {
+        return false;
+    }
+    if let Some(m) = pat.manner
+        && seg.features.manner != Some(m)
+    {
+        return false;
+    }
+    if let Some(v) = pat.voice
+        && seg.features.voice != Some(v)
+    {
+        return false;
+    }
+    if let Some(voiced) = pat.voiced
+        && seg.is_voiced() != voiced
+    {
+        return false;
+    }
+    if let Some(syl) = pat.syllabic
+        && seg.syllabic != syl
+    {
+        return false;
+    }
+    if let Some(ref_idx) = pat.same_as {
+        let Some(target) = prev.get(usize::from(ref_idx)) else {
+            return false;
+        };
+        if seg.sound != target.sound {
+            return false;
+        }
+    }
+    true
+}
+
+fn match_left_context(items: &[WorkItem], match_start: usize, left: &[ContextPattern]) -> bool {
+    if left.is_empty() {
+        return true;
+    }
+    let mut pos = match_start as isize - 1;
+    for pat in left.iter().rev() {
+        if pos < 0 {
+            if pat.boundary == Some(ContextBoundary::Word) {
+                pos -= 1;
+                continue;
+            }
+            return false;
+        }
+        if !match_context_item(&items[pos as usize], pat) {
+            return false;
+        }
+        pos -= 1;
+    }
+    true
+}
+
+fn match_right_context(items: &[WorkItem], match_end: usize, right: &[ContextPattern]) -> bool {
+    if right.is_empty() {
+        return true;
+    }
+    let mut pos = match_end;
+    for pat in right {
+        if pos >= items.len() {
+            if pat.boundary == Some(ContextBoundary::Word) {
+                pos += 1;
+                continue;
+            }
+            return false;
+        }
+        if !match_context_item(&items[pos], pat) {
+            return false;
+        }
+        pos += 1;
+    }
+    true
+}
+
+fn match_context_item(item: &WorkItem, pat: &ContextPattern) -> bool {
+    if let Some(cb) = pat.boundary {
+        return matches!(
+            (cb, item),
+            (
+                ContextBoundary::Element,
+                WorkItem::Boundary(Boundary::Element)
+            )
+        );
+    }
+    match item {
+        WorkItem::Boundary(_) => {
+            if pat.not_boundary == Some(true) {
+                return false;
+            }
+            false
+        }
+        WorkItem::Unit(seg) => match_segment_pattern(seg, &pat.segment, &[]),
+    }
+}
+
+fn apply_feature_overrides(base: &mut FeatureSet, overrides: &FeatureSet) {
+    if overrides.height.is_some() {
+        base.height = overrides.height;
+    }
+    if overrides.backness.is_some() {
+        base.backness = overrides.backness;
+    }
+    if overrides.round.is_some() {
+        base.round = overrides.round;
+    }
+    if overrides.length.is_some() {
+        base.length = overrides.length;
+    }
+    if overrides.nasal.is_some() {
+        base.nasal = overrides.nasal;
+    }
+    if overrides.place.is_some() {
+        base.place = overrides.place;
+    }
+    if overrides.manner.is_some() {
+        base.manner = overrides.manner;
+    }
+    if overrides.voice.is_some() {
+        base.voice = overrides.voice;
+    }
+}
+
+fn split_into_elements(items: &[WorkItem]) -> Vec<Vec<WorkSegment>> {
+    let mut elements = Vec::new();
+    let mut current = Vec::new();
+    for item in items {
+        match item {
+            WorkItem::Boundary(Boundary::Element) => {
+                if !current.is_empty() {
+                    elements.push(std::mem::take(&mut current));
+                }
+            }
+            WorkItem::Boundary(Boundary::Word) => {}
+            WorkItem::Unit(seg) => current.push(seg.clone()),
+        }
+    }
+    if !current.is_empty() {
+        elements.push(current);
+    }
+    elements
+}
+
+fn syllabify_element(segs: &[WorkSegment], lang: &LanguagePronounceFile) -> Vec<Syllable> {
+    let parts: Vec<SyllPart> = segs
+        .iter()
+        .map(|s| SyllPart {
+            ipa: s.ipa.clone(),
+            is_nucleus: s.is_nucleus(),
+            sound: s.sound.clone(),
+            features: s.features.clone(),
+            span: s.span,
+        })
+        .collect();
+
+    let nuclei: Vec<usize> = parts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| p.is_nucleus.then_some(i))
+        .collect();
+
+    if nuclei.is_empty() {
+        let ipa = parts.iter().map(|p| p.ipa.as_str()).collect::<String>();
+        let span = Span::new(parts[0].span.start, parts[parts.len() - 1].span.end);
+        return vec![Syllable {
+            ipa,
+            stress: StressLevel::Unstressed,
+            span,
+        }];
+    }
+
+    let mut out = Vec::with_capacity(nuclei.len());
+    let mut pending_onset: Vec<String> = parts[..nuclei[0]].iter().map(|p| p.ipa.clone()).collect();
+    let mut syll_start = parts[0].span.start;
+
+    for (n_idx, &nuc_pos) in nuclei.iter().enumerate() {
+        let mut syll_ipa = pending_onset.concat();
+        syll_ipa.push_str(&parts[nuc_pos].ipa);
+        pending_onset.clear();
+
+        if n_idx + 1 < nuclei.len() {
+            let next_nuc = nuclei[n_idx + 1];
+            let cluster = &parts[(nuc_pos + 1)..next_nuc];
+
+            if cluster.is_empty() {
+                let span = Span::new(syll_start, parts[nuc_pos].span.end);
+                out.push(Syllable {
+                    ipa: syll_ipa,
+                    stress: StressLevel::Unstressed,
+                    span,
+                });
+                syll_start = parts[next_nuc].span.start;
+            } else if cluster.len() == 1
+                && lang.syllables.split_geminates
+                && cluster[0].features.length == Some(SegmentLength::Long)
+            {
+                let single = strip_length_mark(&cluster[0].ipa);
+                syll_ipa.push_str(single);
+                let span = Span::new(syll_start, cluster[0].span.end);
+                out.push(Syllable {
+                    ipa: syll_ipa,
+                    stress: StressLevel::Unstressed,
+                    span,
+                });
+                pending_onset.push(single.to_owned());
+                syll_start = cluster[0].span.start;
+            } else {
+                let onset_len = choose_onset_len(cluster, &lang.syllables.allowed_onsets);
+                let split = cluster.len() - onset_len;
+                for coda_seg in &cluster[..split] {
+                    syll_ipa.push_str(&coda_seg.ipa);
+                }
+                let end_span = if split > 0 {
+                    cluster[split - 1].span.end
+                } else {
+                    parts[nuc_pos].span.end
+                };
+                out.push(Syllable {
+                    ipa: syll_ipa,
+                    stress: StressLevel::Unstressed,
+                    span: Span::new(syll_start, end_span),
+                });
+                for onset_seg in &cluster[split..] {
+                    pending_onset.push(onset_seg.ipa.clone());
+                }
+                syll_start = if split < cluster.len() {
+                    cluster[split].span.start
+                } else {
+                    parts[next_nuc].span.start
+                };
+            }
+        } else {
+            for coda_seg in &parts[(nuc_pos + 1)..] {
+                syll_ipa.push_str(&coda_seg.ipa);
+            }
+            let end_span = parts[parts.len() - 1].span.end;
+            out.push(Syllable {
+                ipa: syll_ipa,
+                stress: StressLevel::Unstressed,
+                span: Span::new(syll_start, end_span),
+            });
+        }
+    }
+
+    out
+}
+
+fn choose_onset_len(cluster: &[SyllPart], allowed_onsets: &[Vec<String>]) -> usize {
+    let max_try = cluster.len().min(3);
+    for len in (2..=max_try).rev() {
+        let slice = &cluster[(cluster.len() - len)..];
+        if allowed_onsets.iter().any(|pat| {
+            pat.len() == len
+                && pat.iter().zip(slice.iter()).all(|(p, seg)| {
+                    let base_ipa = strip_length_mark(&seg.ipa);
+                    p == &seg.sound || p == &seg.ipa || p == base_ipa
+                })
+        }) {
+            return len;
+        }
+    }
+    1
+}
+
+fn strip_length_mark(ipa: &str) -> &str {
+    ipa.trim_end_matches('ː')
+}
+
+fn format_items_ipa(items: &[WorkItem]) -> String {
+    let mut out = String::new();
+    for item in items {
+        match item {
+            WorkItem::Unit(seg) => out.push_str(&seg.ipa),
+            WorkItem::Boundary(Boundary::Element) => out.push('+'),
+            WorkItem::Boundary(Boundary::Word) => out.push(' '),
+        }
+    }
+    out
+}
+
+fn format_syllables(
+    syllables: &[Syllable],
+    mark_boundaries: bool,
+    mark_monosyllable: bool,
+) -> String {
+    if syllables.is_empty() {
+        return String::new();
+    }
+    let single = syllables.len() == 1;
+    let mut out = String::new();
+    for (idx, syll) in syllables.iter().enumerate() {
+        match syll.stress {
+            StressLevel::Primary => {
+                if !single || mark_monosyllable {
+                    out.push('ˈ');
+                }
+            }
+            StressLevel::Secondary => {
+                out.push('ˌ');
+            }
+            StressLevel::Unstressed => {
+                if idx > 0 && mark_boundaries {
+                    out.push('.');
+                }
+            }
+        }
+        out.push_str(&syll.ipa);
+    }
+    out
+}

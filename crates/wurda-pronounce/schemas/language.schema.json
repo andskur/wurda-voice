@@ -1,0 +1,413 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Wurda Pronounce Language Rules",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format_version",
+    "language",
+    "phonology_profile",
+    "version",
+    "period_note",
+    "sources",
+    "defaults",
+    "syllables",
+    "stress"
+  ],
+  "properties": {
+    "format_version": { "type": "integer", "const": 1 },
+    "language": { "type": "string", "minLength": 1 },
+    "phonology_profile": { "type": "string", "minLength": 1 },
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "period_note": { "type": "string", "minLength": 1 },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "length_long_mark": { "type": "string" },
+        "length_overlong_mark": { "type": "string" },
+        "nasal_mark": { "type": "string" },
+        "default_ipa": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sound", "ipa", "sources", "note"],
+            "properties": {
+              "sound": { "type": "string", "minLength": 1 },
+              "length": { "type": "string", "enum": ["short", "long", "overlong"] },
+              "nasal": { "type": "string", "enum": ["yes", "no"] },
+              "ipa": { "type": "string", "minLength": 1 },
+              "note": { "type": "string", "minLength": 1 },
+              "sources": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sound_rule": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "note", "sources", "match", "action"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "note": { "type": "string", "minLength": 1 },
+          "sources": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "match": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "items": { "$ref": "#/$defs/segment_pattern" }
+          },
+          "left": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/context_pattern" }
+          },
+          "right": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/context_pattern" }
+          },
+          "word_guard": { "$ref": "#/$defs/word_guard" },
+          "action": { "$ref": "#/$defs/sound_rule_action" }
+        }
+      }
+    },
+    "syllables": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sources", "mark_boundaries", "split_geminates"],
+      "properties": {
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "mark_boundaries": { "type": "boolean" },
+        "split_geminates": { "type": "boolean" },
+        "allowed_onsets": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 3,
+            "items": { "type": "string", "minLength": 1 }
+          }
+        },
+        "syllabic_consonants": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "note", "sources", "match", "ipa"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "note": { "type": "string", "minLength": 1 },
+              "sources": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "match": { "$ref": "#/$defs/segment_pattern" },
+              "left": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/context_pattern" }
+              },
+              "right": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/context_pattern" }
+              },
+              "ipa": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    "stress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sources",
+        "default_note",
+        "mark_monosyllable",
+        "mark_secondary_in_compounds",
+        "compound_note",
+        "compound_sources"
+      ],
+      "properties": {
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "default_note": { "type": "string", "minLength": 1 },
+        "mark_monosyllable": { "type": "boolean" },
+        "mark_secondary_in_compounds": { "type": "boolean" },
+        "compound_note": { "type": "string", "minLength": 1 },
+        "compound_sources": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "unstressed_prefixes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "prefix", "min_remaining_syllables", "only_with_boundary", "note", "sources"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "prefix": { "type": "string", "minLength": 1 },
+              "min_remaining_syllables": { "type": "integer", "minimum": 1, "maximum": 5 },
+              "only_with_boundary": { "type": "boolean" },
+              "exclude_words": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "note": { "type": "string", "minLength": 1 },
+              "sources": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "feature_set": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "height": { "type": "string", "enum": ["high", "mid", "low"] },
+        "backness": { "type": "string", "enum": ["front", "central", "back"] },
+        "round": { "type": "string", "enum": ["yes", "no"] },
+        "length": { "type": "string", "enum": ["short", "long", "overlong"] },
+        "nasal": { "type": "string", "enum": ["yes", "no"] },
+        "place": { "type": "string", "enum": ["labial", "dental", "alveolar", "palatal", "velar", "labiovelar"] },
+        "manner": { "type": "string", "enum": ["stop", "fricative", "nasal", "lateral", "rhotic", "approximant"] },
+        "voice": { "type": "string", "enum": ["yes", "no"] }
+      }
+    },
+    "segment_pattern": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sound": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+          ]
+        },
+        "not_sound": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "ipa": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+          ]
+        },
+        "original": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+          ]
+        },
+        "not_original": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "class": { "type": "string", "enum": ["vowel", "consonant"] },
+        "height": { "type": "string", "enum": ["high", "mid", "low"] },
+        "backness": { "type": "string", "enum": ["front", "central", "back"] },
+        "round": { "type": "string", "enum": ["yes", "no"] },
+        "length": { "type": "string", "enum": ["short", "long", "overlong"] },
+        "nasal": { "type": "string", "enum": ["yes", "no"] },
+        "place": { "type": "string", "enum": ["labial", "dental", "alveolar", "palatal", "velar", "labiovelar"] },
+        "manner": { "type": "string", "enum": ["stop", "fricative", "nasal", "lateral", "rhotic", "approximant"] },
+        "voice": { "type": "string", "enum": ["yes", "no"] },
+        "voiced": { "type": "boolean" },
+        "syllabic": { "type": "boolean" },
+        "same_as": { "type": "integer", "minimum": 0, "maximum": 2 }
+      }
+    },
+    "context_pattern": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "boundary": { "type": "string", "enum": ["#", "+"] },
+        "not_boundary": { "type": "boolean" },
+        "sound": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+          ]
+        },
+        "not_sound": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "ipa": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+          ]
+        },
+        "original": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+          ]
+        },
+        "not_original": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "class": { "type": "string", "enum": ["vowel", "consonant"] },
+        "height": { "type": "string", "enum": ["high", "mid", "low"] },
+        "backness": { "type": "string", "enum": ["front", "central", "back"] },
+        "round": { "type": "string", "enum": ["yes", "no"] },
+        "length": { "type": "string", "enum": ["short", "long", "overlong"] },
+        "nasal": { "type": "string", "enum": ["yes", "no"] },
+        "place": { "type": "string", "enum": ["labial", "dental", "alveolar", "palatal", "velar", "labiovelar"] },
+        "manner": { "type": "string", "enum": ["stop", "fricative", "nasal", "lateral", "rhotic", "approximant"] },
+        "voice": { "type": "string", "enum": ["yes", "no"] },
+        "voiced": { "type": "boolean" },
+        "syllabic": { "type": "boolean" }
+      }
+    },
+    "word_guard": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lacks_any_char": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "has_any_char": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "replacement_segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sound", "ipa", "class"],
+      "properties": {
+        "sound": { "type": "string", "minLength": 1 },
+        "ipa": { "type": "string", "minLength": 1 },
+        "class": { "type": "string", "enum": ["vowel", "consonant"] },
+        "features": { "$ref": "#/$defs/feature_set" },
+        "syllabic": { "type": "boolean" },
+        "diphthong": { "type": "boolean" }
+      }
+    },
+    "sound_rule_action": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["set_ipa"],
+          "properties": {
+            "set_ipa": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ipa"],
+              "properties": {
+                "ipa": { "type": "string", "minLength": 1 },
+                "features": { "$ref": "#/$defs/feature_set" },
+                "syllabic": { "type": "boolean" }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["merge"],
+          "properties": {
+            "merge": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ipa"],
+              "properties": {
+                "ipa": { "type": "string", "minLength": 1 },
+                "class": { "type": "string", "enum": ["vowel", "consonant"] },
+                "features": { "$ref": "#/$defs/feature_set" },
+                "syllabic": { "type": "boolean" },
+                "diphthong": { "type": "boolean" }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["replace"],
+          "properties": {
+            "replace": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["segments"],
+              "properties": {
+                "segments": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "$ref": "#/$defs/replacement_segment" }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["delete"],
+          "properties": {
+            "delete": { "type": "boolean", "const": true }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["refuse"],
+          "properties": {
+            "refuse": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["reason"],
+              "properties": {
+                "reason": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

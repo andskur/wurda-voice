@@ -1,0 +1,69 @@
+# Wurda Voice specification
+
+## Summary
+
+`wurda-voice` is the fifth Wurda engine. It has two crates:
+
+- `wurda-pronounce`: converts spelling in Proto-Germanic, Old Norse, Gothic, Old English, and Old Frisian into reconstructed phonetic spelling (IPA) using cited, ordered rules.
+- `wurda-speak`: converts phonetic spelling (IPA) into mono speech samples and WAV output offline (implemented in a later change; scaffolded here).
+
+Every pronunciation is labelled `reconstructed`, including attested words, because no recordings of these languages exist.
+
+## Ground rules
+
+- Same input, same output. No network, no clock, no randomness, and `#![forbid(unsafe_code)]`.
+- Reuse `wurda-alphabet::Alphabet::segment` instead of copying phonology tables.
+- Every rule, override, syllabification table, and stress setting cites one or more registered sources in `data/sources.toml`.
+- If the spelling does not decide a sound, return `WordPronunciation::Undecided` with the rule ID, reason, optional span, and sources. Never guess.
+- `wurda-pronounce` builds for `wasm32-unknown-unknown`.
+
+## Architecture of `wurda-pronounce`
+
+`Pronouncer::pronounce_word(language, word)` runs four stages in order:
+
+1. **Segment**: calls `Alphabet::segment(phonology_profile, word, true)` to normalise spelling, split it into shared inventory sounds with articulatory features and input spans, and run profile phonology rules. Each unit also keeps its lowercased NFC original slice so collapsed distinctions (such as Old Norse `þ` vs `ð`) remain visible to sound rules.
+2. **Sound rules (Stage 1)**: ordered top-to-bottom contextual rules (`[[sound_rule]]`) that can set IPA, merge adjacent segments into one sound or diphthong, replace segments, delete segments, or refuse the word (`Refuse`) with a plain reason. A word-level guard (`word_guard`) can restrict a rule to words missing specific characters such as macrons.
+3. **Syllables (Stage 2)**: runs ordered syllabic consonant rules (`[[syllables.syllabic_consonants]]`), then splits segments into syllables using Maximal Onset with the language's `allowed_onsets`. Optional `split_geminates` splits intervocalic long consonants across syllable boundaries. Optional `mark_boundaries` inserts `.` between syllables.
+4. **Stress (Stage 3)**: assigns primary stress `ˈ` to the first syllable by default (or skips the mark on monosyllables when `mark_monosyllable = false`). Cited `unstressed_prefixes` shift primary stress onto the root syllable when matched. Compound element boundaries (`+`) place secondary stress `ˌ` on subsequent elements when `mark_secondary_in_compounds = true`.
+
+`Pronouncer::pronounce_text(language, text)` splits whitespace and keeps punctuation (`,`, `;`, `:`, `.`, `!`, `?`) as separators. If every word is `Pronounced`, `TextPronunciation::ipa` is `Some(...)`. If any word is `Undecided`, `TextPronunciation::ipa` is `None` and every undecided word is listed in `TextPronunciation::undecided`.
+
+## Binary rule pack (`WURDAVP\0`)
+
+At compile time, `build.rs` validates all TOML files under `crates/wurda-pronounce/data/` against JSON Schemas (Draft 2020-12), checks every source citation against `data/sources.toml`, checks that every `phonology_profile` exists in `Alphabet::builtin()`, and encodes `builtin.wurda-vp`:
+
+- `0..8`: magic `b"WURDAVP\0"`
+- `8..10`: `format_major` (`u16` LE, currently `1`)
+- `10..12`: `format_minor` (`u16` LE, currently `0`)
+- `12..14`: `content_version_len` (`u16` LE, `1..=64`)
+- `14..(14 + len)`: UTF-8 `content_version` (`YYYY.MM.COUNTER`)
+- next 32 bytes: SHA-256 digest of payload bytes
+- next 4 bytes: `payload_len` (`u32` LE, capped at 1 MiB)
+- remaining bytes: `postcard`-encoded `RulePackPayload`
+
+Runtime loading verifies magic, major version, content version format, payload length bound, and SHA-256 hash before decoding.
+
+## Input bounds and errors
+
+- `MAX_WORD_RAW_BYTES = 1024`
+- `MAX_TEXT_RAW_BYTES = 8192`
+- `MAX_TEXT_WORDS = 128`
+- Unknown language returns `PronounceError::UnknownLanguage`.
+- Empty or whitespace-only input returns `PronounceError::EmptyInput`.
+- Characters outside the phonology profile return `PronounceError::UnmappedInput`.
+- Valid spelling with ambiguous phonetic value returns `WordPronunciation::Undecided`.
+
+## Trace
+
+Every `PronouncedWord` and `UndecidedWord` carries `Vec<PronounceTraceStep>` with:
+
+- `stage`: `Segment`, `Sound`, `Syllable`, `Stress`, or `Refuse`
+- `rule`: rule ID (for example `non.f-voiced`)
+- `note`: plain short English explanation
+- `before` and `after` strings
+- `span`: byte span in the caller's original input
+- `sources`: registered source IDs
+
+## `wurda-speak` (scope)
+
+`wurda-speak` takes phonetic spelling (IPA) and produces mono audio samples and WAV output offline using a separately downloaded voice pack. It knows nothing about languages or spelling. Implementation follows in a separate change.

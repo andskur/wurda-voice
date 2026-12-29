@@ -1,0 +1,104 @@
+format_version = 1
+language = "ang"
+phonology_profile = "ang.wiktionary"
+version = "1.0.0"
+period_note = "Classical Old English starter rules following Campbell (1959) and Hogg (1992)"
+sources = ["wiktionary-ang", "campbell-1959", "hogg-1992"]
+
+[defaults]
+length_long_mark = "ː"
+length_overlong_mark = "ːː"
+nasal_mark = "\u0303"
+
+[[defaults.default_ipa]]
+sound = "a"
+ipa = "ɑ"
+note = "Old English a is back ɑ"
+sources = ["campbell-1959", "wiktionary-ang"]
+
+[[defaults.default_ipa]]
+sound = "f"
+ipa = "f"
+note = "Old English voiceless f is labiodental f"
+sources = ["campbell-1959", "hogg-1992"]
+
+[[defaults.default_ipa]]
+sound = "g"
+ipa = "ɡ"
+note = "IPA script g"
+sources = ["ipa-handbook-1999"]
+
+[[sound_rule]]
+id = "ang.sc-palatal"
+note = "sc is palatal fricative ʃ"
+sources = ["campbell-1959", "hogg-1992"]
+match = [{ sound = "s" }, { sound = "k" }]
+action = { merge = { ipa = "ʃ", class = "consonant", features = { place = "palatal", manner = "fricative", voice = "no" } } }
+
+[[sound_rule]]
+id = "ang.f-voiced"
+note = "f between voiced sounds is v"
+sources = ["campbell-1959", "hogg-1992"]
+match = [{ sound = "f", length = "short" }]
+left = [{ voiced = true }]
+right = [{ voiced = true }]
+action = { set_ipa = { ipa = "v", features = { voice = "yes" } } }
+
+[[sound_rule]]
+id = "ang.s-voiced"
+note = "s between voiced sounds is z"
+sources = ["campbell-1959", "hogg-1992"]
+match = [{ sound = "s", length = "short" }]
+left = [{ voiced = true }]
+right = [{ voiced = true }]
+action = { set_ipa = { ipa = "z", features = { voice = "yes" } } }
+
+[[sound_rule]]
+id = "ang.h-initial"
+note = "h before a vowel is glottal h"
+sources = ["campbell-1959", "wiktionary-ang"]
+match = [{ sound = "x" }]
+left = [{ boundary = "#" }]
+right = [{ class = "vowel" }]
+action = { set_ipa = { ipa = "h" } }
+
+[syllables]
+sources = ["hogg-1992", "wiktionary-ang"]
+mark_boundaries = true
+split_geminates = false
+allowed_onsets = [
+    ["p", "r"], ["p", "l"],
+    ["t", "r"], ["t", "w"],
+    ["k", "r"], ["k", "l"], ["k", "w"],
+    ["b", "r"], ["b", "l"],
+    ["d", "r"], ["d", "w"],
+    ["g", "r"], ["g", "l"],
+    ["f", "r"], ["f", "l"],
+    ["θ", "r"], ["θ", "w"],
+    ["s", "p"], ["s", "t"], ["s", "k"], ["s", "l"], ["s", "m"], ["s", "n"], ["s", "w"],
+    ["s", "p", "r"], ["s", "t", "r"],
+]
+
+[stress]
+sources = ["campbell-1959", "hogg-1992"]
+default_note = "primary stress falls on the first syllable"
+mark_monosyllable = false
+mark_secondary_in_compounds = true
+compound_note = "secondary stress falls on the first syllable of a later compound element"
+compound_sources = ["campbell-1959"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.prefix-ge"
+prefix = "ġe"
+min_remaining_syllables = 1
+only_with_boundary = false
+note = "prefix ġe- is unstressed"
+sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.prefix-be"
+prefix = "be"
+min_remaining_syllables = 1
+only_with_boundary = true
+note = "prefix be- is unstressed before a compound boundary"
+sources = ["campbell-1959"]
