@@ -41,5 +41,10 @@ wurda-alphabet.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 
+[[example]]
+name = "eval_pronounce"
+path = "examples/eval_pronounce.rs"
+required-features = ["authoring"]
+
 [lints]
 workspace = true
