@@ -1,8 +1,16 @@
-use wurda_pronounce::{Pronouncer, PronunciationLabel, WordPronunciation};
+use wurda_pronounce::{
+    PronounceOptions, Pronouncer, PronunciationLabel, SpokenOrigin, WordClass, WordPronunciation,
+};
 
 fn assert_ipa(lang: &str, word: &str, expected: &str) {
+    assert_ipa_opts(lang, word, &PronounceOptions::default(), expected);
+}
+
+fn assert_ipa_opts(lang: &str, word: &str, opts: &PronounceOptions, expected: &str) {
     let p = Pronouncer::builtin();
-    let res = p.pronounce_word(lang, word).expect("pronounce ok");
+    let res = p
+        .pronounce_word_with_options(lang, word, opts)
+        .expect("pronounce ok");
     let WordPronunciation::Pronounced(pw) = res else {
         panic!("{lang} {word}: expected /{expected}/, got {res:?}");
     };
@@ -11,8 +19,14 @@ fn assert_ipa(lang: &str, word: &str, expected: &str) {
 }
 
 fn assert_undecided(lang: &str, word: &str, expected_rule: &str) {
+    assert_undecided_opts(lang, word, &PronounceOptions::default(), expected_rule);
+}
+
+fn assert_undecided_opts(lang: &str, word: &str, opts: &PronounceOptions, expected_rule: &str) {
     let p = Pronouncer::builtin();
-    let res = p.pronounce_word(lang, word).expect("pronounce ok");
+    let res = p
+        .pronounce_word_with_options(lang, word, opts)
+        .expect("pronounce ok");
     let WordPronunciation::Undecided(uw) = res else {
         panic!("{lang} {word}: expected undecided ({expected_rule}), got {res:?}");
     };
@@ -32,15 +46,27 @@ fn proto_germanic_settled_choices_and_rules() {
     assert_ipa("gem-pro", "*abjǭ", "ˈɑβ.jɔ̃ː");
     assert_ipa("gem-pro", "*dagaz", "ˈdɑ.ɣɑz");
     assert_ipa("gem-pro", "*beudaną", "ˈbeu̯.ðɑ.nɑ̃");
+    assert_ipa_opts(
+        "gem-pro",
+        "*bi+getaną",
+        &PronounceOptions {
+            word_class: Some(WordClass::Verb),
+            undotted_orthography: false,
+        },
+        "biˈɣe.tɑ.nɑ̃",
+    );
 }
 
 #[test]
 fn old_norse_settled_choices_and_rules() {
     assert_ipa("non", "ulfr", "ˈulvr̩");
     assert_ipa("non", "álfr", "ˈaːlvr̩");
-    assert_ipa("non", "frændr", "ˈfrɛndr̩");
+    assert_ipa("non", "frændr", "ˈfrɛːndr̩");
+    assert_ipa("non", "sær", "sɛːr");
     assert_ipa("non", "afl", "ˈavl̩");
-    assert_ipa("non", "varg", "varɡ");
+    assert_ipa("non", "varg", "varɣ");
+    assert_ipa("non", "vargr", "ˈvarɣr̩");
+    assert_ipa("non", "borð+fastr", "ˈborðˌfastr̩");
     assert_ipa("non", "saga", "ˈsaɣa");
     assert_ipa("non", "anza", "ˈantsa");
     assert_ipa("non", "dýr", "dyːr");
@@ -58,6 +84,16 @@ fn gothic_settled_choices_and_rules() {
     assert_ipa("got", "paida", "ˈpɛːða");
     assert_ipa("got", "guma", "ˈɡuma");
     assert_ipa("got", "þiuda", "ˈθiu̯ða");
+    assert_ipa_opts(
+        "got",
+        "ga+liuhtjan",
+        &PronounceOptions {
+            word_class: Some(WordClass::Verb),
+            undotted_orthography: false,
+        },
+        "ɡaˈliu̯htjan",
+    );
+    assert_undecided("got", "untriggws", "got.ggw-ambiguous");
 }
 
 #[test]
@@ -71,6 +107,42 @@ fn old_english_palatal_voicing_and_diphthongs() {
     assert_ipa("ang", "ġebēatan", "jeˈbæɑː.tɑn");
     assert_ipa("ang", "beorht", "beorxt");
     assert_ipa("ang", "niht", "niçt");
+    // STOP 1 review examples:
+    assert_ipa("ang", "dæġ+sang", "ˈdæjˌsɑŋɡ");
+    assert_ipa("ang", "twi+sprǣċ", "ˈtwiˌspræːtʃ");
+    assert_ipa("ang", "swīþ+hyċġende", "ˈswiːθˌhyd.dʒen.de");
+    assert_ipa("ang", "docga", "ˈdok.ɡɑ");
+    assert_ipa("ang", "byċġan", "ˈbyd.dʒɑn");
+    assert_ipa("ang", "wæter+ġe+lād", "ˈwæ.ter.jeˌlɑːd");
+    assert_ipa_opts(
+        "ang",
+        "ā+bēatan",
+        &PronounceOptions {
+            word_class: Some(WordClass::Verb),
+            undotted_orthography: false,
+        },
+        "ɑːˈbæɑː.tɑn",
+    );
+    assert_ipa("ang", "riht+sċrīfend", "ˈriçtˌʃriː.vend");
+    assert_ipa("ang", "buccinga+hām", "ˈbuk.kiŋ.ɡɑˌhɑːm");
+    assert_undecided_opts(
+        "ang",
+        "twisprǣc",
+        &PronounceOptions {
+            word_class: None,
+            undotted_orthography: true,
+        },
+        "ang.undotted-palatal-after-front",
+    );
+    assert_undecided_opts(
+        "ang",
+        "swīþhycgende",
+        &PronounceOptions {
+            word_class: None,
+            undotted_orthography: true,
+        },
+        "ang.undotted-cg-ambiguous",
+    );
 }
 
 #[test]
@@ -79,6 +151,43 @@ fn old_frisian_macroned_and_refused_unmacroned() {
     assert_ipa("ofs", "āga", "ˈaː.ɣa");
     assert_ipa("ofs", "āthem", "ˈaː.ðem");
     assert_ipa("ofs", "skelda", "ˈskel.da");
+    assert_ipa("ofs", "friond", "fri̯ond");
+    assert_ipa("ofs", "āin", "aːi̯n");
+    assert_ipa("ofs", "āskia", "ˈaː.ski.a");
     assert_undecided("ofs", "fara", "ofs.unmarked-vowel-length");
     assert_undecided("ofs", "nama", "ofs.unmarked-vowel-length");
+    assert_undecided("ofs", "fot", "ofs.unmarked-monosyllable-single-coda");
+    assert_undecided("ofs", "en", "ofs.unmarked-monosyllable-single-coda");
+}
+
+#[test]
+fn spoken_form_uses_bracketed_or_settled_convention() {
+    let p = Pronouncer::builtin();
+    let opts = PronounceOptions::default();
+
+    // Old English hēafod prefers Wiktionary's bracketed phonetic variant.
+    let heafod = p
+        .spoken_from_wiktionary(
+            "ang",
+            "hēafod",
+            "/ˈxæ͜ɑː.fod/",
+            &["/ˈxæ͜ɑː.fod/", "[ˈhæ͜ɑː.vod]"],
+            &opts,
+        )
+        .unwrap();
+    assert_eq!(heafod.origin, SpokenOrigin::WiktionaryPhonetic);
+    assert_eq!(heafod.ipa.as_deref(), Some("ˈhæ͜ɑː.vod"));
+
+    // Old Norse settled convention overrides Wiktionary's /w/ and nasal vowels.
+    let vatn = p
+        .spoken_from_wiktionary("non", "vatn", "/ˈwatn/", &["/ˈwatn/"], &opts)
+        .unwrap();
+    assert_eq!(vatn.origin, SpokenOrigin::RulesSettledConvention);
+    assert_eq!(vatn.ipa.as_deref(), Some("vatn"));
+
+    let steinn = p
+        .spoken_from_wiktionary("non", "steinn", "/ˈstɛ̃ĩnː/", &["/ˈstɛ̃ĩnː/"], &opts)
+        .unwrap();
+    assert_eq!(steinn.origin, SpokenOrigin::RulesSettledConvention);
+    assert_eq!(steinn.ipa.as_deref(), Some("steinː"));
 }

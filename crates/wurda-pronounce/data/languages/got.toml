@@ -1,7 +1,7 @@
 format_version = 1
 language = "got"
 phonology_profile = "got.wiktionary"
-version = "1.0.0"
+version = "1.1.0"
 period_note = "Gothic reconstructed with monophthongal ai and au following Braune and Heidermanns (2004), Wright (1910), and Wiktionary"
 sources = ["wiktionary-got", "braune-heidermanns-2004", "wright-1910"]
 
@@ -74,11 +74,23 @@ ipa = "ʍ"
 note = "Gothic ƕ is reconstructed as voiceless labiovelar fricative ʍ following Braune and Heidermanns (2004)"
 sources = ["braune-heidermanns-2004", "wiktionary-got"]
 
+# Gothic ggw is ambiguous between geminate stop ɡɡw (Holtzmann's law) and nasal cluster ŋɡw.
+# Refuse instead of guessing.
+
+[[sound_rule]]
+id = "got.ggw-ambiguous"
+note = "Gothic ggw does not show whether it is geminate ɡɡw or nasal ŋɡw"
+sources = ["braune-heidermanns-2004", "wiktionary-got"]
+match = [{ sound = "g" }, { sound = "g" }]
+right = [{ sound = "w" }]
+action = { refuse = { reason = "Gothic ggw is either geminate ɡɡw or nasal ŋɡw; spelling does not decide it" } }
+
 [[sound_rule]]
 id = "got.gg-nasal"
-note = "gg is reconstructed as velar nasal plus g (ŋɡ) following Braune and Heidermanns (2004)"
+note = "gg (not before w) is reconstructed as velar nasal plus g (ŋɡ) following Braune and Heidermanns (2004)"
 sources = ["braune-heidermanns-2004", "wright-1910"]
 match = [{ sound = "g" }, { sound = "g" }]
+right = [{ not_sound = ["w"] }]
 action = { replace = { segments = [
     { sound = "ŋ", ipa = "ŋ", class = "consonant", features = { place = "velar", manner = "nasal", voice = "yes" } },
     { sound = "g", ipa = "ɡ", class = "consonant", features = { place = "velar", manner = "stop", voice = "yes" } },
@@ -228,4 +240,130 @@ prefix = "af"
 min_remaining_syllables = 1
 only_with_boundary = true
 note = "prefix af- is unstressed before a compound boundary following Braune and Heidermanns (2004)"
+sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.verb-prefix-us"
+prefix = "us"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix us- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
+sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.verb-prefix-ana"
+prefix = "ana"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix ana- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
+sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.verb-prefix-bi"
+prefix = "bi"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix bi- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
+sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.verb-prefix-and"
+prefix = "and"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix and- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
+sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.verb-prefix-at"
+prefix = "at"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix at- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
+sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.verb-prefix-fra"
+prefix = "fra"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix fra- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
+sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.verb-prefix-in"
+prefix = "in"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix in- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
+sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.verb-prefix-dis"
+prefix = "dis"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix dis- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
+sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.verb-prefix-du"
+prefix = "du"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix du- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
+sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.verb-prefix-faura"
+prefix = "faura"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix faura- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
+sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.verb-prefix-faur"
+prefix = "faur"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix faur- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
+sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.verb-prefix-mith"
+prefix = "miþ"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix miþ- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
+sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.verb-prefix-ufar"
+prefix = "ufar"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix ufar- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
+sources = ["braune-heidermanns-2004"]
+
+[[stress.unstressed_prefixes]]
+id = "got.verb-prefix-uf"
+prefix = "uf"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix uf- is unstressed following Braune and Heidermanns (2004, sec. 217a)"
 sources = ["braune-heidermanns-2004"]

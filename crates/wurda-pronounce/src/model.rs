@@ -11,6 +11,22 @@ use wurda_alphabet::{
 /// Expected file format version for TOML data files.
 pub const DATA_FORMAT_VERSION: u32 = 1;
 
+/// Broad word class passed by callers to disambiguate prefix stress.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WordClass {
+    /// Noun or proper name.
+    Noun,
+    /// Verb.
+    Verb,
+    /// Adjective.
+    Adjective,
+    /// Adverb.
+    Adverb,
+    /// Any other or unspecified word class.
+    Other,
+}
+
 /// Parsed `pack.toml` metadata file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackMetadataFile {
@@ -172,6 +188,9 @@ pub struct SegmentPattern {
     /// Required diphthong flag.
     #[serde(default)]
     pub diphthong: Option<bool>,
+    /// When `true`, matches only the first vowel unit in its enclosing compound element.
+    #[serde(default)]
+    pub first_vowel_in_element: Option<bool>,
     /// Require same sound ID as an earlier index in `match`.
     #[serde(default)]
     pub same_as: Option<u8>,
@@ -290,6 +309,9 @@ pub struct SoundRule {
     /// Optional word-level guard.
     #[serde(default)]
     pub word_guard: Option<WordGuard>,
+    /// When `true`, rule fires only when caller flags the input as undotted orthography.
+    #[serde(default)]
+    pub only_when_undotted: Option<bool>,
     /// Transformation or refusal action.
     pub action: SoundRuleAction,
 }
@@ -346,6 +368,9 @@ pub struct UnstressedPrefixRule {
     /// Normalised words excluded from this prefix rule.
     #[serde(default)]
     pub exclude_words: Vec<String>,
+    /// If non-empty, rule applies only when the caller specifies one of these word classes.
+    #[serde(default)]
+    pub word_classes: Vec<WordClass>,
     /// Plain short English explanation recorded in the trace.
     pub note: String,
     /// Registered source IDs supporting this rule.

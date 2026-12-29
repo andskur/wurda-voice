@@ -13,8 +13,8 @@ use crate::model::{
     SegmentPattern, SoundRule, SoundRuleAction, WordGuard,
 };
 use crate::pronouncer::{
-    PronounceStage, PronounceTraceStep, PronouncedWord, PronunciationLabel, StressLevel, Syllable,
-    UndecidedWord, WordPronunciation,
+    PronounceOptions, PronounceStage, PronounceTraceStep, PronouncedWord, PronunciationLabel,
+    StressLevel, Syllable, UndecidedWord, WordPronunciation,
 };
 use crate::rulepack::split_clusters;
 
@@ -61,6 +61,7 @@ pub(crate) fn pronounce_single_word(
     word: &str,
     trimmed: &str,
     base_offset: usize,
+    options: &PronounceOptions,
 ) -> Result<WordPronunciation, PronounceError> {
     let (seg_input, char_map) = apply_input_substitutions(
         word,
@@ -148,10 +149,13 @@ pub(crate) fn pronounce_single_word(
 
     // Infer morpheme boundaries for unstressed prefixes with `only_with_boundary = false`
     // before Stage 1 so rules like consonant voicing do not cross prefix boundaries.
-    apply_inferred_prefix_boundaries(&mut items, lang);
+    apply_inferred_prefix_boundaries(&mut items, lang, options);
 
     // Stage 1: ordered contextual sound and refusal rules.
     for rule in &lang.sound_rule {
+        if rule.only_when_undotted == Some(true) && !options.undotted_orthography {
+            continue;
+        }
         if let Some(undecided) = apply_sound_rule(&mut items, rule, lang, word, &mut trace) {
             return Ok(WordPronunciation::Undecided(undecided));
         }
@@ -163,7 +167,7 @@ pub(crate) fn pronounce_single_word(
         while idx < items.len() {
             let matched = match &items[idx] {
                 WorkItem::Unit(seg) => {
-                    match_segment_pattern(seg, &srule.r#match, &[])
+                    match_segment_pattern(seg, &srule.r#match, &[], None)
                         && match_left_context(&items, idx, &srule.left)
                         && match_right_context(&items, idx + 1, &srule.right)
                 }
@@ -240,6 +244,13 @@ pub(crate) fn pronounce_single_word(
         let full_orig_text: String = element_texts.concat();
 
         for prule in &lang.stress.unstressed_prefixes {
+            if !prule.word_classes.is_empty()
+                && !options
+                    .word_class
+                    .is_some_and(|wc| prule.word_classes.contains(&wc))
+            {
+                continue;
+            }
             let prefix_lower = prule.prefix.nfc().collect::<String>().to_lowercase();
             if prule
                 .exclude_words
@@ -289,6 +300,18 @@ pub(crate) fn pronounce_single_word(
                     && idx != primary_idx
                     && syll.stress == StressLevel::Unstressed
                 {
+                    let etext = element_texts
+                        .get(*elem_idx)
+                        .map(String::as_str)
+                        .unwrap_or("");
+                    let is_inner_unstressed_prefix =
+                        lang.stress.unstressed_prefixes.iter().any(|prule| {
+                            prule.word_classes.is_empty()
+                                && prule.prefix.nfc().collect::<String>().to_lowercase() == etext
+                        });
+                    if is_inner_unstressed_prefix {
+                        continue;
+                    }
                     syll.stress = StressLevel::Secondary;
                     trace.push(PronounceTraceStep {
                         stage: PronounceStage::Stress,
@@ -486,7 +509,11 @@ fn map_span_back(
     Span::new(start, end.max(start))
 }
 
-fn apply_inferred_prefix_boundaries(items: &mut Vec<WorkItem>, lang: &LanguagePronounceFile) {
+fn apply_inferred_prefix_boundaries(
+    items: &mut Vec<WorkItem>,
+    lang: &LanguagePronounceFile,
+    options: &PronounceOptions,
+) {
     let full_orig: String = items
         .iter()
         .filter_map(|it| match it {
@@ -497,6 +524,13 @@ fn apply_inferred_prefix_boundaries(items: &mut Vec<WorkItem>, lang: &LanguagePr
 
     for prule in &lang.stress.unstressed_prefixes {
         if prule.only_with_boundary {
+            continue;
+        }
+        if !prule.word_classes.is_empty()
+            && !options
+                .word_class
+                .is_some_and(|wc| prule.word_classes.contains(&wc))
+        {
             continue;
         }
         let prefix_lower = prule.prefix.nfc().collect::<String>().to_lowercase();
@@ -643,7 +677,13 @@ fn apply_sound_rule(
         for offset in 0..match_len {
             match &items[idx + offset] {
                 WorkItem::Unit(seg) => {
-                    if !match_segment_pattern(seg, &rule.r#match[offset], &matched_segs) {
+                    let is_first_v = is_first_vowel_in_element(items, idx + offset);
+                    if !match_segment_pattern(
+                        seg,
+                        &rule.r#match[offset],
+                        &matched_segs,
+                        Some(is_first_v),
+                    ) {
                         ok = false;
                         break;
                     }
@@ -818,7 +858,25 @@ fn apply_sound_rule(
     None
 }
 
-fn match_segment_pattern(seg: &WorkSegment, pat: &SegmentPattern, prev: &[WorkSegment]) -> bool {
+fn is_first_vowel_in_element(items: &[WorkItem], pos: usize) -> bool {
+    let mut i = pos;
+    while i > 0 {
+        i -= 1;
+        match &items[i] {
+            WorkItem::Boundary(Boundary::Element) => break,
+            WorkItem::Unit(seg) if seg.class == SoundClass::Vowel => return false,
+            _ => {}
+        }
+    }
+    matches!(items.get(pos), Some(WorkItem::Unit(seg)) if seg.class == SoundClass::Vowel)
+}
+
+fn match_segment_pattern(
+    seg: &WorkSegment,
+    pat: &SegmentPattern,
+    prev: &[WorkSegment],
+    first_vowel_in_element: Option<bool>,
+) -> bool {
     if !pat.sound.is_empty() && !pat.sound.iter().any(|s| s == &seg.sound) {
         return false;
     }
@@ -894,6 +952,11 @@ fn match_segment_pattern(seg: &WorkSegment, pat: &SegmentPattern, prev: &[WorkSe
     {
         return false;
     }
+    if let Some(first_v) = pat.first_vowel_in_element
+        && first_vowel_in_element != Some(first_v)
+    {
+        return false;
+    }
     if let Some(ref_idx) = pat.same_as {
         let Some(target) = prev.get(usize::from(ref_idx)) else {
             return false;
@@ -964,7 +1027,7 @@ fn match_context_item(item: &WorkItem, pat: &ContextPattern) -> bool {
             }
             false
         }
-        WorkItem::Unit(seg) => match_segment_pattern(seg, &pat.segment, &[]),
+        WorkItem::Unit(seg) => match_segment_pattern(seg, &pat.segment, &[], None),
     }
 }
 

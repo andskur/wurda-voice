@@ -29,7 +29,7 @@ pub const RULE_PACK_MAGIC: &[u8; 8] = b"WURDAVP\0";
 pub const RULE_PACK_FORMAT_MAJOR: u16 = 1;
 
 /// Current supported binary rule pack minor version.
-pub const RULE_PACK_FORMAT_MINOR: u16 = 1;
+pub const RULE_PACK_FORMAT_MINOR: u16 = 2;
 
 /// Maximum allowed byte length of `content_version`.
 pub const MAX_CONTENT_VERSION_LEN: usize = 64;

@@ -8,6 +8,7 @@ pub mod error;
 pub mod model;
 mod pronouncer;
 pub mod rulepack;
+mod spoken;
 
 #[cfg(feature = "authoring")]
 pub mod authoring;
@@ -17,12 +18,14 @@ pub use model::{
     ContextBoundary, ContextPattern, DATA_FORMAT_VERSION, DefaultIpaEntry, DefaultsConfig,
     InputSubstitution, LanguagePronounceFile, PackMetadataFile, ReplacementSegment,
     RulePackPayload, SegmentPattern, SoundRule, SoundRuleAction, SourceDef, SourcesFile,
-    StressConfig, SyllabicConsonantRule, SyllablesConfig, UnstressedPrefixRule, WordGuard,
+    StressConfig, SyllabicConsonantRule, SyllablesConfig, UnstressedPrefixRule, WordClass,
+    WordGuard,
 };
 pub use pronouncer::{
-    BUILTIN_RULE_PACK, MAX_TEXT_RAW_BYTES, MAX_TEXT_WORDS, MAX_WORD_RAW_BYTES, PronounceStage,
-    PronounceTraceStep, PronouncedWord, Pronouncer, PronunciationLabel, StressLevel, Syllable,
-    TextPronunciation, UndecidedWord, WordPronunciation,
+    BUILTIN_RULE_PACK, MAX_TEXT_RAW_BYTES, MAX_TEXT_WORDS, MAX_WORD_RAW_BYTES, PronounceOptions,
+    PronounceStage, PronounceTraceStep, PronouncedWord, Pronouncer, PronunciationLabel,
+    SpokenOrigin, SpokenPronunciation, StressLevel, Syllable, TextPronunciation, UndecidedWord,
+    WordPronunciation,
 };
 pub use rulepack::{
     DecodedRulePack, MAX_CONTENT_VERSION_LEN, MAX_RULE_PACK_PAYLOAD_BYTES, RULE_PACK_FORMAT_MAJOR,

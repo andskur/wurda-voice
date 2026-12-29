@@ -328,6 +328,8 @@ struct TomlSegmentPattern {
     #[serde(default)]
     diphthong: Option<bool>,
     #[serde(default)]
+    first_vowel_in_element: Option<bool>,
+    #[serde(default)]
     same_as: Option<u8>,
 }
 
@@ -351,6 +353,7 @@ impl TomlSegmentPattern {
             voiced: self.voiced,
             syllabic: self.syllabic,
             diphthong: self.diphthong,
+            first_vowel_in_element: self.first_vowel_in_element,
             same_as: self.same_as,
         }
     }
@@ -388,6 +391,8 @@ struct TomlSoundRule {
     right: Vec<TomlContextPattern>,
     #[serde(default)]
     word_guard: Option<WordGuard>,
+    #[serde(default)]
+    only_when_undotted: Option<bool>,
     action: TomlSoundRuleAction,
 }
 
@@ -549,6 +554,7 @@ impl TomlLanguageFile {
                         .map(TomlContextPattern::into_canonical)
                         .collect(),
                     word_guard: r.word_guard,
+                    only_when_undotted: r.only_when_undotted,
                     action: r.action.into_canonical(),
                 })
                 .collect(),
@@ -597,6 +603,7 @@ impl TomlLanguageFile {
                         min_remaining_syllables: p.min_remaining_syllables,
                         only_with_boundary: p.only_with_boundary,
                         exclude_words: p.exclude_words,
+                        word_classes: p.word_classes,
                         note: p.note,
                         sources: p.sources,
                     })

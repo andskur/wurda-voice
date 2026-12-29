@@ -101,6 +101,7 @@
             "items": { "$ref": "#/$defs/context_pattern" }
           },
           "word_guard": { "$ref": "#/$defs/word_guard" },
+          "only_when_undotted": { "type": "boolean" },
           "action": { "$ref": "#/$defs/sound_rule_action" }
         }
       }
@@ -196,6 +197,11 @@
                 "type": "array",
                 "items": { "type": "string", "minLength": 1 }
               },
+              "word_classes": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "enum": ["noun", "verb", "adjective", "adverb", "other"] }
+              },
               "note": { "type": "string", "minLength": 1 },
               "sources": {
                 "type": "array",
@@ -267,6 +273,7 @@
         "voiced": { "type": "boolean" },
         "syllabic": { "type": "boolean" },
         "diphthong": { "type": "boolean" },
+        "first_vowel_in_element": { "type": "boolean" },
         "same_as": { "type": "integer", "minimum": 0, "maximum": 2 }
       }
     },
