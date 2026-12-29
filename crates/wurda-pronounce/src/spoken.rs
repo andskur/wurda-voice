@@ -2,6 +2,13 @@
 //!
 //! Keeps Wiktionary's original display text unchanged while producing a single
 //! consistent spoken form per language for speech synthesis.
+//!
+//! Why these IPA-to-IPA allophone rules live in Rust instead of the spelling
+//! rule TOML files: the language TOML files map orthography (via
+//! `wurda-alphabet`) to IPA, whereas `spoken_from_wiktionary` takes an already
+//! transcribed Wiktionary broad IPA string and fills in phonetic allophones
+//! for speech synthesis. Every transformation cites registered sources from
+//! `data/sources.toml`.
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -72,7 +79,7 @@ pub(crate) fn derive_spoken(
         let mut sources = vec![format!("wiktionary-{language}")];
         if language == "gem-pro" {
             cleaned = normalize_gem_pro_spoken(&cleaned);
-            sources.push("ringe-2006".to_owned());
+            sources.push("ringe-2017".to_owned());
             sources.push("kroonen-2013".to_owned());
         }
         let trace = vec![PronounceTraceStep {
@@ -98,12 +105,27 @@ pub(crate) fn derive_spoken(
     let base = sanitize_spoken_ipa(strip_delims(primary_ipa));
     let converted = sanitize_spoken_ipa(&apply_allophones(language, &base));
     let mut sources = vec![format!("wiktionary-{language}")];
-    let note = if language == "gem-pro" {
-        sources.push("ringe-2006".to_owned());
-        sources.push("kroonen-2013".to_owned());
-        "spoken form normalized to settled Proto-Germanic choices (ɸ, x, ɑ) and stripped of non-sound marks"
-    } else {
-        "spoken form derived by applying allophone rules to Wiktionary broad IPA"
+    let note = match language {
+        "gem-pro" => {
+            sources.push("ringe-2017".to_owned());
+            sources.push("kroonen-2013".to_owned());
+            "spoken form normalized to settled Proto-Germanic choices (ɸ, x, ɑ) and stripped of non-sound marks"
+        }
+        "ang" => {
+            sources.push("campbell-1959".to_owned());
+            sources.push("hogg-1992".to_owned());
+            "spoken form derived by applying Old English allophone rules to Wiktionary broad IPA"
+        }
+        "got" => {
+            sources.push("braune-heidermanns-2004".to_owned());
+            sources.push("wright-1910".to_owned());
+            "spoken form derived by applying Gothic allophone rules to Wiktionary broad IPA"
+        }
+        "ofs" => {
+            sources.push("bremmer-2009".to_owned());
+            "spoken form derived by applying Old Frisian allophone rules to Wiktionary broad IPA"
+        }
+        _ => "spoken form derived by applying allophone rules to Wiktionary broad IPA",
     };
     let trace = vec![PronounceTraceStep {
         stage: PronounceStage::Sound,
@@ -297,7 +319,7 @@ fn apply_allophones(language: &str, ipa: &str) -> String {
 
                 if c == 'x' {
                     if (prev_stress.is_none() || (i > 0 && is_stress_or_boundary(chars[i - 1])))
-                        && next.is_some_and(is_voiced_ipa)
+                        && next.is_some_and(is_vowel_base)
                     {
                         out.push('h');
                         i += 1;
@@ -328,10 +350,11 @@ fn apply_allophones(language: &str, ipa: &str) -> String {
                     }
                 } else if !is_long && (c == 'ɡ' || c == 'g') {
                     // Keep geminate ɡ.ɡ / ɡɡ as a stop (e.g. docga /ˈdoɡ.ɡɑ/).
+                    // Stop at stress marks so prefix-boundary g (e.g. āgān /ɑːˈɡɑːn/) stays a stop.
                     let is_geminate =
                         matches!(prev_any, Some('ɡ' | 'g')) || matches!(next, Some('ɡ' | 'g'));
                     if !is_geminate
-                        && prev_any.is_some_and(is_vowel_base)
+                        && prev_stress.is_some_and(is_vowel_base)
                         && next.is_some_and(is_voiced_ipa)
                     {
                         out.push('ɣ');

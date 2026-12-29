@@ -284,6 +284,41 @@ fn spoken_form_uses_bracketed_or_settled_convention() {
         .unwrap();
     assert_eq!(docga.ipa.as_deref(), Some("ˈdoɡ.ɡɑ"));
 
+    // Old English stress mark blocks prefix-boundary g -> ɣ spirantization (āgān).
+    let agan = p
+        .spoken_from_wiktionary("ang", "āgān", "/ɑːˈɡɑːn/", &["/ɑːˈɡɑːn/"], &opts)
+        .unwrap();
+    assert_eq!(agan.ipa.as_deref(), Some("ɑːˈɡɑːn"));
+
+    // Old English initial h before l, r, n, w stays /x/ (Campbell 1959, Hogg 1992).
+    assert_ipa("ang", "hlāf", "xlɑːf");
+    assert_ipa("ang", "hring", "xriŋɡ");
+    assert_ipa("ang", "hnitu", "ˈxni.tu");
+    assert_ipa("ang", "hwæt", "xwæt");
+
+    // Verify every source ID emitted by spoken_from_wiktionary is registered in sources.toml.
+    let registered: std::collections::BTreeSet<&str> =
+        p.sources().iter().map(|s| s.id.as_str()).collect();
+    for (lang, word, ipa) in [
+        ("gem-pro", "*haguz", "/ˈhɑ.ɣuz/"),
+        ("non", "vatn", "/ˈwatn/"),
+        ("got", "bairan", "/ˈbɛran/"),
+        ("ang", "āgān", "/ɑːˈɡɑːn/"),
+        ("ofs", "āga", "/ˈaː.ɣa/"),
+    ] {
+        let sp = p
+            .spoken_from_wiktionary(lang, word, ipa, &[ipa], &opts)
+            .unwrap();
+        for step in &sp.trace {
+            for src in &step.sources {
+                assert!(
+                    registered.contains(src.as_str()),
+                    "unregistered spoken source '{src}' for {lang} {word}"
+                );
+            }
+        }
+    }
+
     // Proto-Germanic spoken form normalizes mixed a, f, h to settled ɑ, ɸ, x.
     let fahan = p
         .spoken_from_wiktionary("gem-pro", "*fahaną", "/ˈfɑ.xɑ.nɑ̃/", &["/ˈfɑ.xɑ.nɑ̃/"], &opts)

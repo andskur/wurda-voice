@@ -1,9 +1,11 @@
 //! Deterministic dev and held-out evaluation harness for `wurda-pronounce`.
 //!
 //! Splits Wiktionary IPA entries into 80% dev and 20% held-out using
-//! `SHA-256(entry.id)[0] % 5 == 0`. Reports strict/broad/coarse accuracy,
-//! sound accuracy, stress agreement (overall and for prefix verbs), and
-//! spoken-form agreement against Wiktionary's bracketed `[...]` variant.
+//! `SHA-256(entry.id)[0] % 5 == 0`. Reports segment-exact (no stress/dots),
+//! broad, and coarse accuracy, sound accuracy, stress agreement (overall and
+//! for prefix verbs/nominals, marked `n/a` when Wiktionary lacks syllable dots),
+//! spoken-form agreement against Wiktionary's bracketed `[...]` variant, and
+//! pinned SHA-256 hashes for every input file.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -68,6 +70,7 @@ struct SplitStats {
     coarse_any: usize,
     stress_total: usize,
     stress_match: usize,
+    wikt_has_dot: usize,
     prefix_verb_total: usize,
     prefix_verb_stress_match: usize,
     prefix_nom_total: usize,
@@ -347,8 +350,8 @@ fn is_prefix_nominal_hint(lang: &str, lemma: &str, hint: Option<&HintEntry>) -> 
         || matches!(lang, "got") && clean.starts_with("ga")
 }
 
-/// Exact IPA-to-Kokoro token mapper check (matches `wurda-speak::ipa` mapping).
-/// Returns Err(unmapped char) if any symbol cannot be mapped to Kokoro's inventory.
+/// Checks whether every IPA symbol maps cleanly to the Kokoro token list
+/// passed via `--check-kokoro`. Returns `Err(chars)` for any unmapped symbol.
 fn check_kokoro_mappable(ipa: &str, kokoro_tokens: &BTreeSet<String>) -> Result<(), Vec<char>> {
     let s: String = ipa
         .nfc()
@@ -414,8 +417,18 @@ fn check_kokoro_mappable(ipa: &str, kokoro_tokens: &BTreeSet<String>) -> Result<
     if bad.is_empty() { Ok(()) } else { Err(bad) }
 }
 
-fn load_kokoro_tokens(path: &Path) -> BTreeSet<String> {
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+fn load_kokoro_tokens(path: &Path) -> (BTreeSet<String>, String) {
     let raw = fs::read_to_string(path).expect("failed to read kokoro_tokens.txt");
+    let hash = sha256_hex(raw.as_bytes());
     let mut out = BTreeSet::new();
     for line in raw.lines() {
         if let Some((sym, _)) = line.rsplit_once(' ') {
@@ -426,18 +439,23 @@ fn load_kokoro_tokens(path: &Path) -> BTreeSet<String> {
             });
         }
     }
-    out
+    (out, hash)
 }
 
 fn load_hints(
     hints_dir: &Path,
     lang: &str,
-) -> (BTreeMap<String, HintEntry>, BTreeMap<String, HintEntry>) {
+) -> (
+    BTreeMap<String, HintEntry>,
+    BTreeMap<String, HintEntry>,
+    String,
+) {
     let path = hints_dir
         .join("data")
         .join(format!("pronunciation-hints-{lang}.json"));
     let raw = fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
+    let hash = sha256_hex(raw.as_bytes());
     let file: HintsFile = serde_json::from_str(&raw)
         .unwrap_or_else(|e| panic!("failed to parse {}: {e}", path.display()));
     let mut by_id = BTreeMap::new();
@@ -448,7 +466,7 @@ fn load_hints(
             .or_insert_with(|| entry.clone());
         by_id.insert(entry.id.clone(), entry);
     }
-    (by_id, by_lemma)
+    (by_id, by_lemma, hash)
 }
 
 fn main() {
@@ -481,7 +499,9 @@ fn main() {
         }
     }
 
-    let kokoro_tokens = check_kokoro.as_deref().map(load_kokoro_tokens);
+    let kokoro_loaded = check_kokoro.as_deref().map(load_kokoro_tokens);
+    let kokoro_tokens = kokoro_loaded.as_ref().map(|(t, _)| t);
+    let kokoro_hash = kokoro_loaded.as_ref().map(|(_, h)| h.as_str());
 
     let pronouncer = Pronouncer::builtin();
 
@@ -494,7 +514,7 @@ fn main() {
                     .join("data")
                     .join(format!("pronunciation-hints-{lang}.json"));
                 if p.is_file() {
-                    let (_, by_lemma) = load_hints(hd, lang);
+                    let (_, by_lemma, _) = load_hints(hd, lang);
                     hints_cache.insert((*lang).to_owned(), by_lemma);
                 }
             }
@@ -566,12 +586,27 @@ fn main() {
         None => LANGUAGES.to_vec(),
     };
 
+    let mut file_hashes: Vec<(String, String)> = Vec::new();
+    let mut cov_rows: Vec<String> = Vec::new();
+    let mut agr_rows: Vec<String> = Vec::new();
+    let mut kok_rows: Vec<String> = Vec::new();
+    let mut kok_total_checked = 0usize;
+    let mut kok_total_failed = 0usize;
+    let mut kok_total_bad = 0usize;
+    if let Some(kh) = kokoro_hash {
+        file_hashes.push(("kokoro_tokens.txt".to_owned(), kh.to_owned()));
+    }
+
     for lang in langs {
         let pron_path = data_dir
             .join("data")
             .join(format!("pronunciation-{lang}.json"));
         let pron_raw = fs::read_to_string(&pron_path)
             .unwrap_or_else(|e| panic!("failed to read {}: {e}", pron_path.display()));
+        file_hashes.push((
+            format!("data/pronunciation-{lang}.json"),
+            sha256_hex(pron_raw.as_bytes()),
+        ));
         let pron: PronFile = serde_json::from_str(&pron_raw)
             .unwrap_or_else(|e| panic!("failed to parse {}: {e}", pron_path.display()));
 
@@ -580,7 +615,9 @@ fn main() {
                 .join("data")
                 .join(format!("pronunciation-hints-{lang}.json"));
             if p.is_file() {
-                load_hints(hd, lang).0
+                let (by_id, _, h) = load_hints(hd, lang);
+                file_hashes.push((format!("data/pronunciation-hints-{lang}.json"), h));
+                by_id
             } else {
                 BTreeMap::new()
             }
@@ -591,6 +628,7 @@ fn main() {
         let ids_path = data_dir.join("ids").join(format!("{lang}.tsv"));
         let ids_raw = fs::read_to_string(&ids_path)
             .unwrap_or_else(|e| panic!("failed to read {}: {e}", ids_path.display()));
+        file_hashes.push((format!("ids/{lang}.tsv"), sha256_hex(ids_raw.as_bytes())));
 
         let mut wikt_ids = BTreeSet::new();
         let mut wikt_by_id: BTreeMap<&str, &PronEntry> = BTreeMap::new();
@@ -727,6 +765,9 @@ fn main() {
                     }
 
                     // Section D.1: stress agreement (overall and prefix verbs).
+                    if entry.ipa.contains('.') {
+                        stats.wikt_has_dot += 1;
+                    }
                     if pw.syllables.len() > 1 || entry.ipa.contains('ˈ') {
                         let rule_stress = pw
                             .syllables
@@ -807,8 +848,14 @@ fn main() {
 
         println!("=== {lang} ===");
         println!(
-            "  active={total_active}, wikt_ipa={wikt_with_ipa}, non_wikt_by_rule={rule_pronounced}, non_wikt_undecided={rule_undecided}, non_wikt_unmapped={rule_errors}"
+            "  active={total_active}, wikt_ipa={wikt_with_ipa} ({:.1}%), non_wikt_by_rule={rule_pronounced}, non_wikt_undecided={rule_undecided}, non_wikt_unmapped={rule_errors}",
+            pct(wikt_with_ipa, total_active)
         );
+        cov_rows.push(format!(
+            "| `{lang}` | {total_active} | {wikt_with_ipa} ({:.1}%) | {rule_pronounced} | {rule_undecided} | {rule_errors} | {} |",
+            pct(wikt_with_ipa, total_active),
+            bad_mark_entries.len()
+        ));
         if !refusal_reasons.is_empty() {
             let mut rvec: Vec<_> = refusal_reasons.into_iter().collect();
             rvec.sort_by_key(|a| std::cmp::Reverse(a.1));
@@ -827,12 +874,109 @@ fn main() {
             println!(
                 "  kokoro token mapping check: {kokoro_checked} checked, {kokoro_failed} failed, unmapped={unmapped_kokoro_chars:?}"
             );
+            kok_rows.push(format!(
+                "| `{lang}` | {kokoro_checked} | {kokoro_failed} | {} |",
+                bad_mark_entries.len()
+            ));
+            kok_total_checked += kokoro_checked;
+            kok_total_failed += kokoro_failed;
+            kok_total_bad += bad_mark_entries.len();
         }
         print_split("dev", &dev, if full { 0 } else { show_misses });
+        agr_rows.push(format_agr_row(lang, "dev", &dev));
         if full {
             print_split("held-out", &held, 0);
+            agr_rows.push(format_agr_row(lang, "held-out", &held));
         }
     }
+
+    println!("\n=== PINNED INPUT SHA-256 ===");
+    for (name, h) in &file_hashes {
+        println!("  {name}: {h}");
+    }
+    println!("\n=== MARKDOWN COVERAGE ===");
+    println!(
+        "| Language | Active IDs | Wiktionary IPA | By rule (non-Wiktionary) | Undecided (non-Wiktionary) | Unmapped (non-Wiktionary) | Bad spoken marks |"
+    );
+    println!("| --- | ---: | ---: | ---: | ---: | ---: | ---: |");
+    for r in &cov_rows {
+        println!("{r}");
+    }
+    println!("\n=== MARKDOWN AGREEMENT ===");
+    println!(
+        "| Language | Split | n (pronounced) | Segment-exact primary / any (of pronounced; of total) | Broad (primary / any) | Coarse (any) | Sound | Stress (overall / prefix verbs / prefix nom+adj) | Rules vs `[br]` (seg-exact / broad) | Allo vs `[br]` (seg-exact / broad) |"
+    );
+    println!("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+    for r in &agr_rows {
+        println!("{r}");
+    }
+    if kokoro_tokens.is_some() {
+        println!("\n=== MARKDOWN KOKORO CHECK ===");
+        println!("| Language | Spoken checked | Failed | Bad marks |");
+        println!("| --- | ---: | ---: | ---: |");
+        for r in &kok_rows {
+            println!("{r}");
+        }
+        println!(
+            "| **Total** | **{kok_total_checked}** | **{kok_total_failed}** | **{kok_total_bad}** |"
+        );
+    }
+}
+
+fn format_agr_row(lang: &str, label: &str, s: &SplitStats) -> String {
+    let stress_col = if s.pronounced > 0 && s.wikt_has_dot * 4 < s.pronounced {
+        "n/a (no syllable dots)".to_owned()
+    } else {
+        format!(
+            "{:.1}% ({}/{}) / {:.1}% ({}/{}) / {}/{}",
+            pct(s.stress_match, s.stress_total),
+            s.stress_match,
+            s.stress_total,
+            pct(s.prefix_verb_stress_match, s.prefix_verb_total),
+            s.prefix_verb_stress_match,
+            s.prefix_verb_total,
+            s.prefix_nom_stress_match,
+            s.prefix_nom_total
+        )
+    };
+    let br_r = if s.bracket_total > 0 {
+        format!(
+            "{}/{} ({:.1}%) / {}/{} ({:.1}%)",
+            s.bracket_strict_match,
+            s.bracket_total,
+            pct(s.bracket_strict_match, s.bracket_total),
+            s.bracket_broad_match,
+            s.bracket_total,
+            pct(s.bracket_broad_match, s.bracket_total)
+        )
+    } else {
+        "0/0".to_owned()
+    };
+    let br_a = if s.bracket_total > 0 {
+        format!(
+            "{}/{} ({:.1}%) / {}/{} ({:.1}%)",
+            s.allo_bracket_strict_match,
+            s.bracket_total,
+            pct(s.allo_bracket_strict_match, s.bracket_total),
+            s.allo_bracket_broad_match,
+            s.bracket_total,
+            pct(s.allo_bracket_broad_match, s.bracket_total)
+        )
+    } else {
+        "0/0".to_owned()
+    };
+    format!(
+        "| `{lang}` | {label} | {} ({}) | {:.1}% / {:.1}% ({:.1}% of total) | {:.1}% / {:.1}% | {:.1}% | {:.1}% | {stress_col} | {br_r} | {br_a} |",
+        s.total,
+        s.pronounced,
+        pct(s.strict_primary, s.pronounced),
+        pct(s.strict_any, s.pronounced),
+        pct(s.strict_primary, s.total),
+        pct(s.broad_primary, s.pronounced),
+        pct(s.broad_any, s.pronounced),
+        pct(s.coarse_any, s.pronounced),
+        pct(s.sound_match, s.sound_total),
+    )
 }
 
 fn pct(num: usize, den: usize) -> f64 {
@@ -849,14 +993,14 @@ fn print_split(label: &str, s: &SplitStats, show_misses: usize) {
         s.total, s.pronounced, s.undecided, s.errors
     );
     println!(
-        "    strict(primary): {}/{} ({:.1}% of pronounced, {:.1}% of total)",
+        "    segment-exact(primary): {}/{} ({:.1}% of pronounced, {:.1}% of total)",
         s.strict_primary,
         s.pronounced,
         pct(s.strict_primary, s.pronounced),
         pct(s.strict_primary, s.total)
     );
     println!(
-        "    strict(any):     {}/{} ({:.1}%)",
+        "    segment-exact(any):     {}/{} ({:.1}%)",
         s.strict_any,
         s.pronounced,
         pct(s.strict_any, s.pronounced)
@@ -885,21 +1029,28 @@ fn print_split(label: &str, s: &SplitStats, show_misses: usize) {
         s.sound_total,
         pct(s.sound_match, s.sound_total)
     );
-    println!(
-        "    stress agree:    {}/{} ({:.1}%) | prefix verbs: {}/{} ({:.1}%) | prefix nom/adj: {}/{} ({:.1}%)",
-        s.stress_match,
-        s.stress_total,
-        pct(s.stress_match, s.stress_total),
-        s.prefix_verb_stress_match,
-        s.prefix_verb_total,
-        pct(s.prefix_verb_stress_match, s.prefix_verb_total),
-        s.prefix_nom_stress_match,
-        s.prefix_nom_total,
-        pct(s.prefix_nom_stress_match, s.prefix_nom_total)
-    );
+    if s.pronounced > 0 && s.wikt_has_dot * 4 < s.pronounced {
+        println!(
+            "    stress agree:    n/a (only {}/{} Wiktionary entries carry syllable dots)",
+            s.wikt_has_dot, s.pronounced
+        );
+    } else {
+        println!(
+            "    stress agree:    {}/{} ({:.1}%) | prefix verbs: {}/{} ({:.1}%) | prefix nom/adj: {}/{} ({:.1}%)",
+            s.stress_match,
+            s.stress_total,
+            pct(s.stress_match, s.stress_total),
+            s.prefix_verb_stress_match,
+            s.prefix_verb_total,
+            pct(s.prefix_verb_stress_match, s.prefix_verb_total),
+            s.prefix_nom_stress_match,
+            s.prefix_nom_total,
+            pct(s.prefix_nom_stress_match, s.prefix_nom_total)
+        );
+    }
     if s.bracket_total > 0 {
         println!(
-            "    rules vs [br]:   strict {}/{} ({:.1}%), broad {}/{} ({:.1}%)",
+            "    rules vs [br]:   segment-exact {}/{} ({:.1}%), broad {}/{} ({:.1}%)",
             s.bracket_strict_match,
             s.bracket_total,
             pct(s.bracket_strict_match, s.bracket_total),
@@ -908,7 +1059,7 @@ fn print_split(label: &str, s: &SplitStats, show_misses: usize) {
             pct(s.bracket_broad_match, s.bracket_total)
         );
         println!(
-            "    allo vs [br]:    strict {}/{} ({:.1}%), broad {}/{} ({:.1}%)",
+            "    allo vs [br]:    segment-exact {}/{} ({:.1}%), broad {}/{} ({:.1}%)",
             s.allo_bracket_strict_match,
             s.bracket_total,
             pct(s.allo_bracket_strict_match, s.bracket_total),

@@ -23,6 +23,12 @@ pub const MAX_TEXT_RAW_BYTES: usize = 8192;
 /// Maximum number of words accepted in a single text call.
 pub const MAX_TEXT_WORDS: usize = 128;
 
+/// Maximum raw UTF-8 byte length accepted for a Wiktionary IPA input string.
+pub const MAX_SPOKEN_IPA_BYTES: usize = 1024;
+
+/// Maximum number of variant IPA strings accepted by `spoken_from_wiktionary`.
+pub const MAX_SPOKEN_VARIANTS: usize = 64;
+
 static BUILTIN_PRONOUNCER: OnceLock<Pronouncer> = OnceLock::new();
 
 /// Provenance label attached to every pronunciation.
@@ -325,6 +331,32 @@ impl Pronouncer {
         variants: &[&str],
         options: &PronounceOptions,
     ) -> Result<SpokenPronunciation, PronounceError> {
+        if word.len() > MAX_WORD_RAW_BYTES {
+            return Err(PronounceError::InputTooLong {
+                field: "word".to_owned(),
+                limit: MAX_WORD_RAW_BYTES,
+            });
+        }
+        if primary_ipa.len() > MAX_SPOKEN_IPA_BYTES {
+            return Err(PronounceError::InputTooLong {
+                field: "primary_ipa".to_owned(),
+                limit: MAX_SPOKEN_IPA_BYTES,
+            });
+        }
+        if variants.len() > MAX_SPOKEN_VARIANTS {
+            return Err(PronounceError::InputTooLong {
+                field: "variants".to_owned(),
+                limit: MAX_SPOKEN_VARIANTS,
+            });
+        }
+        for v in variants {
+            if v.len() > MAX_SPOKEN_IPA_BYTES {
+                return Err(PronounceError::InputTooLong {
+                    field: "variant_ipa".to_owned(),
+                    limit: MAX_SPOKEN_IPA_BYTES,
+                });
+            }
+        }
         if !self
             .payload
             .languages

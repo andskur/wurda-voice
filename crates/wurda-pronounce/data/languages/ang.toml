@@ -145,7 +145,7 @@ action = { merge = { ipa = "dʒ", class = "consonant", features = { place = "pal
 
 [[sound_rule]]
 id = "ang.cg-velar-geminate"
-note = "undotted velar cg (in verified /ɡɡ/ stems like docga) is reconstructed as geminate velar stop ɡɡ following Campbell (1959) and Hogg (1992)"
+note = "undotted velar cg in dotted orthography is reconstructed as geminate velar stop ɡɡ following Campbell (1959, sec. 439) and Hogg (1992, sec. 7.17-7.18)"
 sources = ["campbell-1959", "hogg-1992", "wiktionary-ang"]
 match = [{ original = "c" }, { original = "g" }]
 action = { replace = { segments = [
@@ -208,20 +208,20 @@ action = { set_ipa = { ipa = "ɣ", features = { manner = "fricative" } } }
 
 [[sound_rule]]
 id = "ang.h-initial"
-note = "h before a voiced sound at word start is reconstructed as glottal h following Campbell (1959) and Hogg (1992)"
+note = "h before a vowel at word start is reconstructed as glottal h following Campbell (1959) and Hogg (1992); before l, r, n, w it stays x"
 sources = ["campbell-1959", "hogg-1992"]
 match = [{ sound = "x" }]
 left = [{ boundary = "#" }]
-right = [{ voiced = true }]
+right = [{ class = "vowel" }]
 action = { set_ipa = { ipa = "h" } }
 
 [[sound_rule]]
 id = "ang.h-element-initial"
-note = "h at the start of a compound element before a voiced sound is reconstructed as glottal h following Campbell (1959) and Hogg (1992)"
+note = "h at the start of a compound element before a vowel is reconstructed as glottal h following Campbell (1959) and Hogg (1992); before l, r, n, w it stays x"
 sources = ["campbell-1959", "hogg-1992"]
 match = [{ sound = "x" }]
 left = [{ boundary = "+" }]
-right = [{ voiced = true }]
+right = [{ class = "vowel" }]
 action = { set_ipa = { ipa = "h" } }
 
 [[sound_rule]]
