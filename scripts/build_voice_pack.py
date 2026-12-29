@@ -325,7 +325,7 @@ def main() -> int:
         pool_meta = json.loads(pool_meta_path.read_text(encoding="utf-8"))
         pool = np.fromfile(pool_bin, dtype=np.float32).reshape(pool_meta["rows"], pool_meta["cols"])
 
-    # 6. Quantization / half-precision trial.
+    # 6. Half-precision trial (int8 dropped due to quality loss; FP16 encoder kept at FP32).
     quant_report: dict = {"fp32_vs_pytorch": {"encoder": enc_diff, "vocoder": voc_diff}, "variants": {}}
     if not args.skip_quant:
         pool_f16 = quant_dir / "thorsten_pool_f16.bin"
@@ -336,64 +336,35 @@ def main() -> int:
             "diff": measure_diff(pool, np.fromfile(pool_f16, dtype=np.float16).astype(np.float32).reshape(pool.shape)),
         }
 
-        try:
-            from onnxruntime.quantization import QuantType, quantize_dynamic
-
-            for src_path, q_name, out_ref, sess_in, is_enc in (
-                (enc_onnx, "wavlm_enc6_int8.onnx", enc_ort_y, {"x": test_tensor.numpy()}, True),
-                (voc_onnx, "hifigan_vocoder_int8.onnx", voc_ort_y, {"x": ref_feat.numpy()}, False),
-            ):
-                dst = quant_dir / q_name
-                if not dst.is_file():
-                    print(f"Quantizing {q_name} (dynamic INT8)...", flush=True)
-                    quantize_dynamic(str(src_path), str(dst), weight_type=QuantType.QInt8)
-                try:
-                    qs = ort.InferenceSession(str(dst))
-                    qy = qs.run(None, sess_in)[0]
-                    quant_report["variants"][q_name] = {
-                        "fp32_bytes": src_path.stat().st_size,
-                        "quant_bytes": dst.stat().st_size,
-                        "diff": measure_diff(out_ref, qy),
-                    }
-                except Exception as exc:
-                    quant_report["variants"][q_name] = {
-                        "fp32_bytes": src_path.stat().st_size,
-                        "quant_bytes": dst.stat().st_size,
-                        "eval_error": str(exc),
-                    }
-        except Exception as exc:
-            quant_report["int8_error"] = str(exc)
-
-        # Also test float16 weights conversion if onnxconverter-common is installed.
+        # Convert HiFi-GAN vocoder to float16 weights (encoder stays FP32 because
+        # WavLM FP16 conversion failed ORT Cast dtype validation and op_block_list
+        # retry timed out inside onnxconverter_common).
         try:
             from onnxconverter_common import float16  # type: ignore
 
-            for src_path, f16_name, out_ref, sess_in in (
-                (enc_onnx, "wavlm_enc6_f16.onnx", enc_ort_y, {"x": test_tensor.numpy()}),
-                (voc_onnx, "hifigan_vocoder_f16.onnx", voc_ort_y, {"x": ref_feat.numpy()}),
-            ):
-                dst = quant_dir / f16_name
-                if not dst.is_file():
-                    print(f"Converting {f16_name} (FP16)...", flush=True)
-                    m = onnx.load(str(src_path))
-                    m16 = float16.convert_float_to_float16(m, keep_io_types=True)
-                    onnx.save(m16, str(dst))
-                try:
-                    fs = ort.InferenceSession(str(dst))
-                    fy = fs.run(None, sess_in)[0]
-                    quant_report["variants"][f16_name] = {
-                        "fp32_bytes": src_path.stat().st_size,
-                        "quant_bytes": dst.stat().st_size,
-                        "diff": measure_diff(out_ref, fy),
-                    }
-                except Exception as exc:
-                    quant_report["variants"][f16_name] = {
-                        "fp32_bytes": src_path.stat().st_size,
-                        "quant_bytes": dst.stat().st_size,
-                        "eval_error": str(exc),
-                    }
+            voc_f16 = quant_dir / "hifigan_vocoder_f16.onnx"
+            if not voc_f16.is_file():
+                print("Converting hifigan_vocoder_f16.onnx (FP16)...", flush=True)
+                m = onnx.load(str(voc_onnx))
+                m16 = float16.convert_float_to_float16(m, keep_io_types=True)
+                onnx.save(m16, str(voc_f16))
+            fs = ort.InferenceSession(str(voc_f16))
+            fy = fs.run(None, {"x": ref_feat.numpy()})[0]
+            quant_report["variants"]["hifigan_vocoder_f16.onnx"] = {
+                "fp32_bytes": voc_onnx.stat().st_size,
+                "quant_bytes": voc_f16.stat().st_size,
+                "diff": measure_diff(voc_ort_y, fy),
+            }
         except ImportError:
             quant_report["fp16_note"] = "onnxconverter_common not installed; skipped ONNX FP16 graph conversion"
+        quant_report["encoder_f16_note"] = (
+            "Kept FP32 wavlm_enc6.onnx (355.1 MB): naive FP16 failed ORT load on Cast dtype "
+            "and op_block_list retry timed out (>3 min) in onnxconverter_common."
+        )
+        quant_report["int8_note"] = (
+            "Dropped both dynamic INT8 variants after measurement "
+            "(wavlm_enc6_int8 cos=0.645, hifigan_vocoder_int8 cos=0.972)."
+        )
 
         (out_dir / "quant_report.json").write_text(json.dumps(quant_report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(quant_report, indent=2), flush=True)

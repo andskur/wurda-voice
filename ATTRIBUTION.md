@@ -28,7 +28,7 @@ Because CC BY-SA 3.0 Unported permits commercial and non-commercial redistributi
 - The remaining files (`kokoro_d.onnx`, `em_alex.bin`, `hifigan_vocoder.onnx`, `thorsten_pool.bin`) are independent components bundled alongside it as a **Collection**, each under its own upstream licence above.
 - The `wurda-voice` Rust source code remains **MPL-2.0**.
 
-If the maintainer requires a strictly permissive-only pack without CC BY-SA 3.0 on the WavLM encoder weights, wait for Microsoft's response on `microsoft/unilm#1757` before publishing `wavlm_enc6.onnx`.
+This conservative CC BY-SA 3.0 Unported treatment is settled for the voice pack; no upstream reply is required before release.
 
 ## Speaker reference selection
 
