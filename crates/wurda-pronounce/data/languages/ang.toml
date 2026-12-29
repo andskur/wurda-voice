@@ -1,7 +1,7 @@
 format_version = 1
 language = "ang"
 phonology_profile = "ang.wiktionary"
-version = "1.0.0"
+version = "1.1.0"
 period_note = "Classical Old English following Campbell (1959) and Hogg (1992); Wiktionary spelling marks palatal ċ and ġ with dots while undotted c and g represent velars"
 sources = ["wiktionary-ang", "campbell-1959", "hogg-1992"]
 
@@ -39,6 +39,34 @@ sound = "x"
 ipa = "x"
 note = "Old English h is reconstructed as velar fricative x in coda following Campbell (1959) and Hogg (1992)"
 sources = ["campbell-1959", "hogg-1992"]
+
+# Refusals for unresolved undotted Clark Hall spellings (only active when caller sets undotted_orthography).
+
+[[sound_rule]]
+id = "ang.undotted-cg-ambiguous"
+note = "Undotted Old English cg does not show whether the sound is affricate dʒ or stop ɡɡ"
+sources = ["campbell-1959", "hogg-1992"]
+match = [{ original = "c" }, { original = "g" }]
+only_when_undotted = true
+action = { refuse = { reason = "undotted Old English cg does not decide between affricate dʒ and stop ɡɡ" } }
+
+[[sound_rule]]
+id = "ang.undotted-palatal-after-front"
+note = "Undotted Old English c or g after a front vowel does not show whether it is palatal or velar"
+sources = ["campbell-1959", "hogg-1992"]
+match = [{ sound = ["k", "g"], original = ["c", "g"] }]
+left = [{ sound = ["e", "ɛ", "i", "y", "ø"] }]
+only_when_undotted = true
+action = { refuse = { reason = "undotted Old English spelling does not show whether c or g is palatal or velar" } }
+
+[[sound_rule]]
+id = "ang.undotted-palatal-before-front"
+note = "Undotted Old English c or g before a front vowel does not show whether it is palatal or velar"
+sources = ["campbell-1959", "hogg-1992"]
+match = [{ sound = ["k", "g"], original = ["c", "g"] }]
+right = [{ sound = ["e", "ɛ", "i", "y", "ø"] }]
+only_when_undotted = true
+action = { refuse = { reason = "undotted Old English spelling does not show whether c or g is palatal or velar" } }
 
 # Diphthongs.
 
@@ -87,11 +115,43 @@ action = { merge = { ipa = "iy", class = "vowel", features = { length = "short" 
 # Digraphs and nasal assimilation. Palatal ċ and ġ come from Wiktionary's dotted input.
 
 [[sound_rule]]
-id = "ang.cg-affricate"
-note = "ċġ is reconstructed as voiced affricate dʒ following Campbell (1959) and Hogg (1992)"
+id = "ang.ncg-velar"
+note = "ncg represents velar nasal plus stop ŋɡ following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]
+match = [{ sound = "n" }, { sound = "k" }, { sound = "g" }]
+action = { replace = { segments = [
+    { sound = "ŋ", ipa = "ŋ", class = "consonant", features = { place = "velar", manner = "nasal", voice = "yes" } },
+    { sound = "g", ipa = "ɡ", class = "consonant", features = { place = "velar", manner = "stop", voice = "yes" } },
+] } }
+
+[[sound_rule]]
+id = "ang.cg-affricate-medial"
+note = "medial ċġ between vowels is reconstructed as long affricate d.dʒ following Campbell (1959), Hogg (1992), and Wiktionary"
+sources = ["campbell-1959", "hogg-1992", "wiktionary-ang"]
+match = [{ original = ["ċ", "c"] }, { original = "ġ" }]
+left = [{ class = "vowel" }]
+right = [{ class = "vowel" }]
+action = { replace = { segments = [
+    { sound = "d", ipa = "d", class = "consonant", features = { place = "alveolar", manner = "stop", voice = "yes" } },
+    { sound = "dʒ", ipa = "dʒ", class = "consonant", features = { place = "palatal", manner = "stop", voice = "yes" } },
+] } }
+
+[[sound_rule]]
+id = "ang.cg-affricate-other"
+note = "non-medial ċġ is reconstructed as voiced affricate dʒ following Campbell (1959) and Hogg (1992)"
 sources = ["campbell-1959", "hogg-1992"]
 match = [{ original = ["ċ", "c"] }, { original = "ġ" }]
 action = { merge = { ipa = "dʒ", class = "consonant", features = { place = "palatal", manner = "stop", voice = "yes" } } }
+
+[[sound_rule]]
+id = "ang.cg-velar-geminate"
+note = "undotted velar cg in dotted orthography is reconstructed as geminate velar stop ɡɡ following Campbell (1959, sec. 439) and Hogg (1992, sec. 7.17-7.18)"
+sources = ["campbell-1959", "hogg-1992", "wiktionary-ang"]
+match = [{ original = "c" }, { original = "g" }]
+action = { replace = { segments = [
+    { sound = "g", ipa = "ɡ", class = "consonant", features = { place = "velar", manner = "stop", voice = "yes" } },
+    { sound = "g", ipa = "ɡ", class = "consonant", features = { place = "velar", manner = "stop", voice = "yes" } },
+] } }
 
 [[sound_rule]]
 id = "ang.sc-postalveolar"
@@ -143,24 +203,33 @@ note = "non-geminate g between a vowel and a voiced sound is reconstructed as ɣ
 sources = ["campbell-1959", "hogg-1992"]
 match = [{ sound = "g", length = "short" }]
 left = [{ class = "vowel" }]
-right = [{ voiced = true }]
+right = [{ voiced = true, not_sound = ["g"] }]
 action = { set_ipa = { ipa = "ɣ", features = { manner = "fricative" } } }
 
 [[sound_rule]]
 id = "ang.h-initial"
-note = "h before a voiced sound at word start is reconstructed as glottal h following Campbell (1959) and Hogg (1992)"
+note = "h before a vowel at word start is reconstructed as glottal h following Campbell (1959) and Hogg (1992); before l, r, n, w it stays x"
 sources = ["campbell-1959", "hogg-1992"]
 match = [{ sound = "x" }]
 left = [{ boundary = "#" }]
-right = [{ voiced = true }]
+right = [{ class = "vowel" }]
+action = { set_ipa = { ipa = "h" } }
+
+[[sound_rule]]
+id = "ang.h-element-initial"
+note = "h at the start of a compound element before a vowel is reconstructed as glottal h following Campbell (1959) and Hogg (1992); before l, r, n, w it stays x"
+sources = ["campbell-1959", "hogg-1992"]
+match = [{ sound = "x" }]
+left = [{ boundary = "+" }]
+right = [{ class = "vowel" }]
 action = { set_ipa = { ipa = "h" } }
 
 [[sound_rule]]
 id = "ang.h-palatal"
-note = "h after a front vowel is reconstructed as palatal fricative ç following Campbell (1959) and Hogg (1992)"
+note = "coda h after a front vowel is reconstructed as palatal fricative ç following Campbell (1959) and Hogg (1992)"
 sources = ["campbell-1959", "hogg-1992"]
-match = [{ sound = "x", length = "short" }]
-left = [{ class = "vowel", backness = "front" }]
+match = [{ sound = "x", ipa = "x", length = "short" }]
+left = [{ sound = ["e", "ɛ", "i", "y", "ø"] }]
 action = { set_ipa = { ipa = "ç", features = { place = "palatal" } } }
 
 [syllables]
@@ -178,6 +247,7 @@ allowed_onsets = [
     ["θ", "r"], ["θ", "w"],
     ["x", "w"], ["x", "l"], ["x", "n"], ["x", "r"],
     ["w", "r"], ["w", "l"],
+    ["ʃ", "r"],
     ["s", "p"], ["s", "t"], ["s", "k"], ["s", "tʃ"], ["s", "l"], ["s", "m"], ["s", "n"], ["s", "w"],
     ["s", "p", "r"], ["s", "t", "r"], ["s", "k", "r"],
 ]
@@ -189,15 +259,27 @@ mark_monosyllable = false
 mark_secondary_in_compounds = true
 compound_note = "secondary stress is placed on the first syllable of a later compound element following Campbell (1959)"
 compound_sources = ["campbell-1959"]
+no_secondary_after_prefixes = ["un"]
 
 [[stress.unstressed_prefixes]]
 id = "ang.prefix-ge"
 prefix = "ġe"
 min_remaining_syllables = 1
 only_with_boundary = false
-exclude_words = ["ġefan", "ġerela", "ġelagu", "ġemǣnelīċ", "ġemǣnsċipe"]
+exclude_words = ["ġefan", "ġerela", "ġelagu", "ġemǣnelīċ", "ġemǣnsċipe", "ġeorn", "ġeong", "ġeard", "ġeoguþ", "ġeolu", "ġēar", "ġeofon", "ġeond"]
 note = "prefix ġe- is unstressed when followed by a valid root onset following Campbell (1959) and Hogg (1992)"
 sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.prefix-un-voiceless"
+prefix = "un"
+min_remaining_syllables = 1
+only_with_boundary = false
+keep_stressed = true
+word_classes = ["noun", "adjective", "adverb"]
+exclude_words = ["under", "unnan", "unne", "unc", "uncer", "unor"]
+note = "nominal prefix un- keeps primary stress and blocks voicing of following f, s, and þ across the prefix boundary following Campbell (1959) and Wiktionary"
+sources = ["campbell-1959", "wiktionary-ang"]
 
 [[stress.unstressed_prefixes]]
 id = "ang.prefix-be"
@@ -208,9 +290,135 @@ note = "prefix be- is unstressed before a compound boundary following Campbell (
 sources = ["campbell-1959"]
 
 [[stress.unstressed_prefixes]]
+id = "ang.verb-prefix-fore"
+prefix = "fore"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix fore- is unstressed before a compound boundary following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
 id = "ang.prefix-for"
 prefix = "for"
 min_remaining_syllables = 1
 only_with_boundary = true
 note = "prefix for- is unstressed before a compound boundary following Campbell (1959)"
 sources = ["campbell-1959"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.verb-prefix-a"
+prefix = "ā"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix ā- is unstressed following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.verb-prefix-on"
+prefix = "on"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix on- is unstressed following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.verb-prefix-to"
+prefix = "tō"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix tō- is unstressed following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.verb-prefix-with"
+prefix = "wiþ"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix wiþ- is unstressed following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.verb-prefix-ofer"
+prefix = "ofer"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix ofer- is unstressed following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.verb-prefix-under"
+prefix = "under"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix under- is unstressed following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.verb-prefix-aet"
+prefix = "æt"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix æt- is unstressed following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.verb-prefix-oth"
+prefix = "oþ"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix oþ- is unstressed following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.verb-prefix-ymbe"
+prefix = "ymbe"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix ymbe- is unstressed following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.verb-prefix-ymb"
+prefix = "ymb"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix ymb- is unstressed following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.verb-prefix-mis"
+prefix = "mis"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix mis- is unstressed following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.verb-prefix-of"
+prefix = "of"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix of- is unstressed following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]
+
+[[stress.unstressed_prefixes]]
+id = "ang.verb-prefix-un"
+prefix = "un"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix un- is unstressed following Campbell (1959) and Hogg (1992)"
+sources = ["campbell-1959", "hogg-1992"]

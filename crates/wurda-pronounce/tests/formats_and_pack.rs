@@ -30,6 +30,13 @@ fn tampered_and_truncated_rule_packs_are_rejected() {
         Err(PronounceError::RulePack { .. })
     ));
 
+    let mut bad_minor = BUILTIN_RULE_PACK.to_vec();
+    bad_minor[10] = 99;
+    assert!(matches!(
+        decode_rule_pack(&bad_minor),
+        Err(PronounceError::RulePack { .. })
+    ));
+
     let mut bad_payload = BUILTIN_RULE_PACK.to_vec();
     let last = bad_payload.len() - 1;
     bad_payload[last] ^= 0x01;

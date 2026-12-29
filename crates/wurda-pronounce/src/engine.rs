@@ -13,8 +13,8 @@ use crate::model::{
     SegmentPattern, SoundRule, SoundRuleAction, WordGuard,
 };
 use crate::pronouncer::{
-    PronounceStage, PronounceTraceStep, PronouncedWord, PronunciationLabel, StressLevel, Syllable,
-    UndecidedWord, WordPronunciation,
+    PronounceOptions, PronounceStage, PronounceTraceStep, PronouncedWord, PronunciationLabel,
+    StressLevel, Syllable, UndecidedWord, WordPronunciation,
 };
 use crate::rulepack::split_clusters;
 
@@ -61,6 +61,7 @@ pub(crate) fn pronounce_single_word(
     word: &str,
     trimmed: &str,
     base_offset: usize,
+    options: &PronounceOptions,
 ) -> Result<WordPronunciation, PronounceError> {
     let (seg_input, char_map) = apply_input_substitutions(
         word,
@@ -148,10 +149,13 @@ pub(crate) fn pronounce_single_word(
 
     // Infer morpheme boundaries for unstressed prefixes with `only_with_boundary = false`
     // before Stage 1 so rules like consonant voicing do not cross prefix boundaries.
-    apply_inferred_prefix_boundaries(&mut items, lang);
+    apply_inferred_prefix_boundaries(&mut items, lang, options);
 
     // Stage 1: ordered contextual sound and refusal rules.
     for rule in &lang.sound_rule {
+        if rule.only_when_undotted == Some(true) && !options.undotted_orthography {
+            continue;
+        }
         if let Some(undecided) = apply_sound_rule(&mut items, rule, lang, word, &mut trace) {
             return Ok(WordPronunciation::Undecided(undecided));
         }
@@ -163,7 +167,7 @@ pub(crate) fn pronounce_single_word(
         while idx < items.len() {
             let matched = match &items[idx] {
                 WorkItem::Unit(seg) => {
-                    match_segment_pattern(seg, &srule.r#match, &[])
+                    match_segment_pattern(seg, &srule.r#match, &[], None)
                         && match_left_context(&items, idx, &srule.left)
                         && match_right_context(&items, idx + 1, &srule.right)
                 }
@@ -235,36 +239,67 @@ pub(crate) fn pronounce_single_word(
     if total_syllables > 0 {
         let mut primary_idx = 0usize;
         let first_elem_text = element_texts.first().map(String::as_str).unwrap_or("");
-        let first_elem_syll_count = syllables.iter().filter(|(_, e, _)| *e == 0).count();
         let has_compound_boundary = elements.len() > 1;
         let full_orig_text: String = element_texts.concat();
 
-        for prule in &lang.stress.unstressed_prefixes {
-            let prefix_lower = prule.prefix.nfc().collect::<String>().to_lowercase();
-            if prule
-                .exclude_words
-                .iter()
-                .any(|w| w.nfc().collect::<String>().to_lowercase() == full_orig_text)
-            {
-                continue;
-            }
-            let matched = has_compound_boundary
-                && first_elem_text == prefix_lower
-                && (total_syllables.saturating_sub(first_elem_syll_count))
-                    >= usize::from(prule.min_remaining_syllables);
+        // Advance past one or more consecutive leading unstressed prefixes (e.g. miþ+ga+swiltan).
+        if has_compound_boundary {
+            let mut elem_cursor = 0usize;
+            let mut syll_cursor = 0usize;
+            while elem_cursor + 1 < elements.len() {
+                let cur_text = element_texts
+                    .get(elem_cursor)
+                    .map(String::as_str)
+                    .unwrap_or("");
+                let cur_syll_count = syllables
+                    .iter()
+                    .filter(|(_, e, _)| *e == elem_cursor)
+                    .count();
+                let remaining_sylls = total_syllables.saturating_sub(syll_cursor + cur_syll_count);
 
-            if matched && first_elem_syll_count < total_syllables {
-                primary_idx = first_elem_syll_count;
-                trace.push(PronounceTraceStep {
-                    stage: PronounceStage::Stress,
-                    rule: prule.id.clone(),
-                    note: prule.note.clone(),
-                    before: full_orig_text.clone(),
-                    after: syllables[primary_idx].0.ipa.clone(),
-                    span: syllables[primary_idx].0.span,
-                    sources: prule.sources.clone(),
+                let matched_rule = lang.stress.unstressed_prefixes.iter().find(|prule| {
+                    if prule.keep_stressed {
+                        return false;
+                    }
+                    if !prule.word_classes.is_empty()
+                        && !options
+                            .word_class
+                            .is_some_and(|wc| prule.word_classes.contains(&wc))
+                    {
+                        return false;
+                    }
+                    let prefix_lower = prule.prefix.nfc().collect::<String>().to_lowercase();
+                    if prule
+                        .exclude_words
+                        .iter()
+                        .any(|w| w.nfc().collect::<String>().to_lowercase() == full_orig_text)
+                    {
+                        return false;
+                    }
+                    cur_text == prefix_lower
+                        && remaining_sylls >= usize::from(prule.min_remaining_syllables)
                 });
-                break;
+
+                let Some(prule) = matched_rule else {
+                    break;
+                };
+
+                syll_cursor += cur_syll_count;
+                elem_cursor += 1;
+                if syll_cursor < total_syllables {
+                    primary_idx = syll_cursor;
+                    trace.push(PronounceTraceStep {
+                        stage: PronounceStage::Stress,
+                        rule: prule.id.clone(),
+                        note: prule.note.clone(),
+                        before: full_orig_text.clone(),
+                        after: syllables[primary_idx].0.ipa.clone(),
+                        span: syllables[primary_idx].0.span,
+                        sources: prule.sources.clone(),
+                    });
+                } else {
+                    break;
+                }
             }
         }
 
@@ -282,6 +317,13 @@ pub(crate) fn pronounce_single_word(
             });
         }
 
+        let suppress_secondary_after_first = !primary_from_prefix
+            && lang
+                .stress
+                .no_secondary_after_prefixes
+                .iter()
+                .any(|p| p.nfc().collect::<String>().to_lowercase() == first_elem_text);
+
         if lang.stress.mark_secondary_in_compounds && elements.len() > 1 {
             for (idx, (syll, elem_idx, first_in_elem)) in syllables.iter_mut().enumerate() {
                 if *elem_idx > 0
@@ -289,6 +331,22 @@ pub(crate) fn pronounce_single_word(
                     && idx != primary_idx
                     && syll.stress == StressLevel::Unstressed
                 {
+                    if suppress_secondary_after_first && *elem_idx == 1 {
+                        continue;
+                    }
+                    let etext = element_texts
+                        .get(*elem_idx)
+                        .map(String::as_str)
+                        .unwrap_or("");
+                    let is_inner_unstressed_prefix =
+                        lang.stress.unstressed_prefixes.iter().any(|prule| {
+                            !prule.keep_stressed
+                                && prule.word_classes.is_empty()
+                                && prule.prefix.nfc().collect::<String>().to_lowercase() == etext
+                        });
+                    if is_inner_unstressed_prefix {
+                        continue;
+                    }
                     syll.stress = StressLevel::Secondary;
                     trace.push(PronounceTraceStep {
                         stage: PronounceStage::Stress,
@@ -486,7 +544,11 @@ fn map_span_back(
     Span::new(start, end.max(start))
 }
 
-fn apply_inferred_prefix_boundaries(items: &mut Vec<WorkItem>, lang: &LanguagePronounceFile) {
+fn apply_inferred_prefix_boundaries(
+    items: &mut Vec<WorkItem>,
+    lang: &LanguagePronounceFile,
+    options: &PronounceOptions,
+) {
     let full_orig: String = items
         .iter()
         .filter_map(|it| match it {
@@ -495,96 +557,127 @@ fn apply_inferred_prefix_boundaries(items: &mut Vec<WorkItem>, lang: &LanguagePr
         })
         .collect();
 
-    for prule in &lang.stress.unstressed_prefixes {
-        if prule.only_with_boundary {
-            continue;
+    // Scan element start positions from left to right; inner compound elements
+    // (e.g. norþ+ġemǣre -> norþ+ġe+mǣre) also split unstressed inferred prefixes.
+    let mut elem_start = 0usize;
+    while elem_start < items.len() {
+        let is_first_elem = elem_start == 0;
+        let mut elem_end = elem_start;
+        while elem_end < items.len() && !matches!(items[elem_end], WorkItem::Boundary(_)) {
+            elem_end += 1;
         }
-        let prefix_lower = prule.prefix.nfc().collect::<String>().to_lowercase();
-        if prule
-            .exclude_words
+        let elem_orig: String = items[elem_start..elem_end]
             .iter()
-            .any(|w| w.nfc().collect::<String>().to_lowercase() == full_orig)
-        {
-            continue;
-        }
+            .filter_map(|it| match it {
+                WorkItem::Unit(seg) => Some(seg.original.as_str()),
+                WorkItem::Boundary(_) => None,
+            })
+            .collect();
 
-        let mut acc = String::new();
-        let mut end_idx = None;
-        for (i, item) in items.iter().enumerate() {
-            match item {
-                WorkItem::Boundary(_) => break,
-                WorkItem::Unit(seg) => {
-                    acc.push_str(&seg.original);
-                    if acc == prefix_lower {
-                        end_idx = Some(i + 1);
-                        break;
-                    }
-                    if !prefix_lower.starts_with(&acc) {
-                        break;
-                    }
-                }
+        let mut inserted_at = None;
+        for prule in &lang.stress.unstressed_prefixes {
+            if prule.only_with_boundary {
+                continue;
             }
-        }
-        let Some(end_idx) = end_idx else {
-            continue;
-        };
-        if end_idx >= items.len() {
-            continue;
-        }
-        if matches!(items[end_idx], WorkItem::Boundary(Boundary::Element)) {
-            return;
-        }
-
-        let remaining_vowels = items[end_idx..]
-            .iter()
-            .filter(|it| matches!(it, WorkItem::Unit(seg) if seg.class == SoundClass::Vowel))
-            .count();
-        if remaining_vowels < usize::from(prule.min_remaining_syllables) {
-            continue;
-        }
-
-        let last_prefix_sound = match &items[end_idx - 1] {
-            WorkItem::Unit(seg) => seg.sound.as_str(),
-            WorkItem::Boundary(_) => "",
-        };
-        let safe_boundary = match &items[end_idx] {
-            WorkItem::Unit(seg) if seg.class == SoundClass::Vowel => {
-                // Only block splitting when the prefix vowel and a short following vowel would form a diphthong.
-                let forms_diphthong = seg.features.length != Some(SegmentLength::Long)
-                    && ((last_prefix_sound == "e" && matches!(seg.sound.as_str(), "a" | "o"))
-                        || (last_prefix_sound == "i" && seg.sound == "e"));
-                !forms_diphthong
+            if !is_first_elem && (prule.keep_stressed || !prule.word_classes.is_empty()) {
+                continue;
             }
-            WorkItem::Unit(_) => {
-                let mut cluster = Vec::new();
-                for it in &items[end_idx..] {
-                    match it {
-                        WorkItem::Unit(seg) if seg.class == SoundClass::Consonant => {
-                            cluster.push(seg);
+            if !prule.word_classes.is_empty()
+                && !options
+                    .word_class
+                    .is_some_and(|wc| prule.word_classes.contains(&wc))
+            {
+                continue;
+            }
+            let prefix_lower = prule.prefix.nfc().collect::<String>().to_lowercase();
+            if prule.exclude_words.iter().any(|w| {
+                let wl = w.nfc().collect::<String>().to_lowercase();
+                wl == full_orig || wl == elem_orig
+            }) {
+                continue;
+            }
+
+            let mut acc = String::new();
+            let mut end_idx = None;
+            for (offset, item) in items[elem_start..elem_end].iter().enumerate() {
+                match item {
+                    WorkItem::Boundary(_) => break,
+                    WorkItem::Unit(seg) => {
+                        acc.push_str(&seg.original);
+                        if acc == prefix_lower {
+                            end_idx = Some(elem_start + offset + 1);
+                            break;
                         }
-                        _ => break,
+                        if !prefix_lower.starts_with(&acc) {
+                            break;
+                        }
                     }
                 }
-                if cluster.len() == 1 {
-                    cluster[0].features.length != Some(SegmentLength::Long)
-                } else if cluster.len() >= 2 {
-                    lang.syllables.allowed_onsets.iter().any(|pat| {
-                        pat.len() == cluster.len()
-                            && pat.iter().zip(cluster.iter()).all(|(p, seg)| {
-                                let base_ipa = strip_length_mark(&seg.ipa);
-                                p == &seg.sound || p == &seg.ipa || p == base_ipa
-                            })
-                    })
-                } else {
-                    false
-                }
             }
-            WorkItem::Boundary(_) => false,
-        };
+            let Some(end_idx) = end_idx else {
+                continue;
+            };
+            if end_idx >= elem_end {
+                continue;
+            }
 
-        if safe_boundary {
-            items.insert(end_idx, WorkItem::Boundary(Boundary::Element));
-            return;
+            let remaining_vowels = items[end_idx..elem_end]
+                .iter()
+                .filter(|it| matches!(it, WorkItem::Unit(seg) if seg.class == SoundClass::Vowel))
+                .count();
+            if remaining_vowels < usize::from(prule.min_remaining_syllables) {
+                continue;
+            }
+
+            let last_prefix_sound = match &items[end_idx - 1] {
+                WorkItem::Unit(seg) => seg.sound.as_str(),
+                WorkItem::Boundary(_) => "",
+            };
+            let safe_boundary = match &items[end_idx] {
+                WorkItem::Unit(seg) if seg.class == SoundClass::Vowel => {
+                    let forms_diphthong = seg.features.length != Some(SegmentLength::Long)
+                        && ((last_prefix_sound == "e" && matches!(seg.sound.as_str(), "a" | "o"))
+                            || (last_prefix_sound == "i" && seg.sound == "e"));
+                    !forms_diphthong
+                }
+                WorkItem::Unit(_) => {
+                    let mut cluster = Vec::new();
+                    for it in &items[end_idx..elem_end] {
+                        match it {
+                            WorkItem::Unit(seg) if seg.class == SoundClass::Consonant => {
+                                cluster.push(seg);
+                            }
+                            _ => break,
+                        }
+                    }
+                    if cluster.len() == 1 {
+                        cluster[0].features.length != Some(SegmentLength::Long)
+                    } else if cluster.len() >= 2 {
+                        lang.syllables.allowed_onsets.iter().any(|pat| {
+                            pat.len() == cluster.len()
+                                && pat.iter().zip(cluster.iter()).all(|(p, seg)| {
+                                    let base_ipa = strip_length_mark(&seg.ipa);
+                                    p == &seg.sound || p == &seg.ipa || p == base_ipa
+                                })
+                        })
+                    } else {
+                        false
+                    }
+                }
+                WorkItem::Boundary(_) => false,
+            };
+
+            if safe_boundary {
+                items.insert(end_idx, WorkItem::Boundary(Boundary::Element));
+                inserted_at = Some(end_idx + 1);
+                break;
+            }
+        }
+
+        if let Some(next_start) = inserted_at {
+            elem_start = next_start;
+        } else {
+            elem_start = elem_end + 1;
         }
     }
 }
@@ -643,7 +736,13 @@ fn apply_sound_rule(
         for offset in 0..match_len {
             match &items[idx + offset] {
                 WorkItem::Unit(seg) => {
-                    if !match_segment_pattern(seg, &rule.r#match[offset], &matched_segs) {
+                    let is_first_v = is_first_vowel_in_element(items, idx + offset);
+                    if !match_segment_pattern(
+                        seg,
+                        &rule.r#match[offset],
+                        &matched_segs,
+                        Some(is_first_v),
+                    ) {
                         ok = false;
                         break;
                     }
@@ -818,7 +917,25 @@ fn apply_sound_rule(
     None
 }
 
-fn match_segment_pattern(seg: &WorkSegment, pat: &SegmentPattern, prev: &[WorkSegment]) -> bool {
+fn is_first_vowel_in_element(items: &[WorkItem], pos: usize) -> bool {
+    let mut i = pos;
+    while i > 0 {
+        i -= 1;
+        match &items[i] {
+            WorkItem::Boundary(Boundary::Element) => break,
+            WorkItem::Unit(seg) if seg.class == SoundClass::Vowel => return false,
+            _ => {}
+        }
+    }
+    matches!(items.get(pos), Some(WorkItem::Unit(seg)) if seg.class == SoundClass::Vowel)
+}
+
+fn match_segment_pattern(
+    seg: &WorkSegment,
+    pat: &SegmentPattern,
+    prev: &[WorkSegment],
+    first_vowel_in_element: Option<bool>,
+) -> bool {
     if !pat.sound.is_empty() && !pat.sound.iter().any(|s| s == &seg.sound) {
         return false;
     }
@@ -894,6 +1011,11 @@ fn match_segment_pattern(seg: &WorkSegment, pat: &SegmentPattern, prev: &[WorkSe
     {
         return false;
     }
+    if let Some(first_v) = pat.first_vowel_in_element
+        && first_vowel_in_element != Some(first_v)
+    {
+        return false;
+    }
     if let Some(ref_idx) = pat.same_as {
         let Some(target) = prev.get(usize::from(ref_idx)) else {
             return false;
@@ -964,7 +1086,7 @@ fn match_context_item(item: &WorkItem, pat: &ContextPattern) -> bool {
             }
             false
         }
-        WorkItem::Unit(seg) => match_segment_pattern(seg, &pat.segment, &[]),
+        WorkItem::Unit(seg) => match_segment_pattern(seg, &pat.segment, &[], None),
     }
 }
 

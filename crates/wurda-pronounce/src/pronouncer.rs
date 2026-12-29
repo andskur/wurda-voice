@@ -7,8 +7,9 @@ use wurda_alphabet::{Alphabet, Span};
 
 use crate::engine::pronounce_single_word;
 use crate::error::PronounceError;
-use crate::model::{RulePackPayload, SourceDef};
+use crate::model::{RulePackPayload, SourceDef, WordClass};
 use crate::rulepack::{decode_rule_pack, validate_payload_against_alphabet};
+use crate::spoken::derive_spoken;
 
 /// Embedded compiled `WURDAVP\0` rule pack bytes included at build time.
 pub const BUILTIN_RULE_PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/builtin.wurda-vp"));
@@ -21,6 +22,12 @@ pub const MAX_TEXT_RAW_BYTES: usize = 8192;
 
 /// Maximum number of words accepted in a single text call.
 pub const MAX_TEXT_WORDS: usize = 128;
+
+/// Maximum raw UTF-8 byte length accepted for a Wiktionary IPA input string.
+pub const MAX_SPOKEN_IPA_BYTES: usize = 1024;
+
+/// Maximum number of variant IPA strings accepted by `spoken_from_wiktionary`.
+pub const MAX_SPOKEN_VARIANTS: usize = 64;
 
 static BUILTIN_PRONOUNCER: OnceLock<Pronouncer> = OnceLock::new();
 
@@ -145,6 +152,48 @@ pub struct UndecidedWord {
     pub trace: Vec<PronounceTraceStep>,
 }
 
+/// Optional metadata passed by callers to disambiguate spelling-only rules.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PronounceOptions {
+    /// Broad word class (used by verbal prefix stress rules).
+    #[serde(default)]
+    pub word_class: Option<WordClass>,
+    /// True when the input comes from an undotted Old English source such as Clark Hall.
+    #[serde(default)]
+    pub undotted_orthography: bool,
+}
+
+/// Origin of a spoken-form IPA string produced for speech synthesis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpokenOrigin {
+    /// Generated directly from the language's pronunciation rules.
+    Rules,
+    /// Generated from the language's settled convention rules (for example Old Norse c. 1200).
+    RulesSettledConvention,
+    /// Taken from Wiktionary's bracketed phonetic variant `[...]`.
+    WiktionaryPhonetic,
+    /// Derived by applying the language's allophone rules to Wiktionary's broad IPA.
+    WiktionaryAllophones,
+}
+
+/// Single spoken-form IPA result intended for speech synthesis.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpokenPronunciation {
+    /// Original input word.
+    pub input: String,
+    /// Language code used.
+    pub language: String,
+    /// Spoken phonetic spelling without surrounding slashes or brackets, or `None` if undecided.
+    pub ipa: Option<String>,
+    /// Always `PronunciationLabel::Reconstructed`.
+    pub label: PronunciationLabel,
+    /// How the spoken form was obtained.
+    pub origin: SpokenOrigin,
+    /// Trace steps recording how the spoken form was produced.
+    pub trace: Vec<PronounceTraceStep>,
+}
+
 /// Result of pronouncing a single word.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -235,11 +284,21 @@ impl Pronouncer {
         &self.payload.sources
     }
 
-    /// Pronounces a single word in `language`.
+    /// Pronounces a single word in `language` with default (empty) options.
     pub fn pronounce_word(
         &self,
         language: &str,
         word: &str,
+    ) -> Result<WordPronunciation, PronounceError> {
+        self.pronounce_word_with_options(language, word, &PronounceOptions::default())
+    }
+
+    /// Pronounces a single word in `language` using optional word-class and orthography hints.
+    pub fn pronounce_word_with_options(
+        &self,
+        language: &str,
+        word: &str,
+        options: &PronounceOptions,
     ) -> Result<WordPronunciation, PronounceError> {
         if word.len() > MAX_WORD_RAW_BYTES {
             return Err(PronounceError::InputTooLong {
@@ -260,7 +319,55 @@ impl Pronouncer {
             .ok_or_else(|| PronounceError::UnknownLanguage {
                 id: language.to_owned(),
             })?;
-        pronounce_single_word(&self.alphabet, lang, word, trimmed, lead)
+        pronounce_single_word(&self.alphabet, lang, word, trimmed, lead, options)
+    }
+
+    /// Derives the single spoken form for a word that also has a Wiktionary IPA entry.
+    pub fn spoken_from_wiktionary(
+        &self,
+        language: &str,
+        word: &str,
+        primary_ipa: &str,
+        variants: &[&str],
+        options: &PronounceOptions,
+    ) -> Result<SpokenPronunciation, PronounceError> {
+        if word.len() > MAX_WORD_RAW_BYTES {
+            return Err(PronounceError::InputTooLong {
+                field: "word".to_owned(),
+                limit: MAX_WORD_RAW_BYTES,
+            });
+        }
+        if primary_ipa.len() > MAX_SPOKEN_IPA_BYTES {
+            return Err(PronounceError::InputTooLong {
+                field: "primary_ipa".to_owned(),
+                limit: MAX_SPOKEN_IPA_BYTES,
+            });
+        }
+        if variants.len() > MAX_SPOKEN_VARIANTS {
+            return Err(PronounceError::InputTooLong {
+                field: "variants".to_owned(),
+                limit: MAX_SPOKEN_VARIANTS,
+            });
+        }
+        for v in variants {
+            if v.len() > MAX_SPOKEN_IPA_BYTES {
+                return Err(PronounceError::InputTooLong {
+                    field: "variant_ipa".to_owned(),
+                    limit: MAX_SPOKEN_IPA_BYTES,
+                });
+            }
+        }
+        if !self
+            .payload
+            .languages
+            .iter()
+            .any(|l| l.language == language)
+        {
+            return Err(PronounceError::UnknownLanguage {
+                id: language.to_owned(),
+            });
+        }
+        derive_spoken(self, language, word, primary_ipa, variants, options)
     }
 
     /// Pronounces a word or multi-word line in `language`, keeping punctuation pauses.
@@ -314,7 +421,14 @@ impl Pronouncer {
                     if need_space {
                         joined.push(' ');
                     }
-                    let mut res = pronounce_single_word(&self.alphabet, lang, text, w, offset)?;
+                    let mut res = pronounce_single_word(
+                        &self.alphabet,
+                        lang,
+                        text,
+                        w,
+                        offset,
+                        &PronounceOptions::default(),
+                    )?;
                     match &mut res {
                         WordPronunciation::Pronounced(pw) => {
                             pw.input = w.to_owned();

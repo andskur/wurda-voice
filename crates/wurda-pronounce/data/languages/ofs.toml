@@ -1,8 +1,8 @@
 format_version = 1
 language = "ofs"
 phonology_profile = "ofs.wiktionary"
-version = "1.0.0"
-period_note = "Old Frisian following Bremmer (2009); unmacroned open-syllable vowel length is refused"
+version = "1.1.0"
+period_note = "Old Frisian following Bremmer (2009); unmacroned open-syllable and single-coda monosyllable vowel length is refused"
 sources = ["wiktionary-ofs", "bremmer-2009", "richthofen-1840"]
 
 [defaults]
@@ -34,14 +34,35 @@ ipa = "x"
 note = "Old Frisian h in coda is reconstructed as velar fricative x following Bremmer (2009)"
 sources = ["bremmer-2009", "wiktionary-ofs"]
 
+# Diphthongs and glides MUST run before unmarked vowel-length refusal rules.
+
 [[sound_rule]]
-id = "ofs.unmarked-vowel-length"
-note = "Spelling without macrons does not decide vowel length in an open syllable within the same element"
-sources = ["richthofen-1840", "bremmer-2009"]
-match = [{ class = "vowel", length = "short" }]
-right = [{ class = "consonant" }, { class = "vowel" }]
-word_guard = { lacks_any_char = ["ā", "ē", "ī", "ō", "ū", "ǣ"] }
-action = { refuse = { reason = "vowel length is not marked in this spelling" } }
+id = "ofs.diphthong-ai-long"
+note = "āi is reconstructed as falling diphthong aːi̯ following Bremmer (2009) and Wiktionary"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "a", length = "long" }, { sound = "i", length = "short" }]
+action = { merge = { ipa = "aːi̯", class = "vowel", features = { length = "long" }, diphthong = true } }
+
+[[sound_rule]]
+id = "ofs.diphthong-ei-long"
+note = "ēi is reconstructed as falling diphthong eːi̯ following Bremmer (2009) and Wiktionary"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "e", length = "long" }, { sound = "i", length = "short" }]
+action = { merge = { ipa = "eːi̯", class = "vowel", features = { length = "long" }, diphthong = true } }
+
+[[sound_rule]]
+id = "ofs.diphthong-oi-long"
+note = "ōi is reconstructed as falling diphthong oːi̯ following Bremmer (2009) and Wiktionary"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "o", length = "long" }, { sound = "i", length = "short" }]
+action = { merge = { ipa = "oːi̯", class = "vowel", features = { length = "long" }, diphthong = true } }
+
+[[sound_rule]]
+id = "ofs.diphthong-ui-long"
+note = "ūi is reconstructed as falling diphthong uːi̯ following Bremmer (2009) and Wiktionary"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "u", length = "long" }, { sound = "i", length = "short" }]
+action = { merge = { ipa = "uːi̯", class = "vowel", features = { length = "long" }, diphthong = true } }
 
 [[sound_rule]]
 id = "ofs.diphthong-ei"
@@ -49,6 +70,135 @@ note = "ei is reconstructed as diphthong ei following Bremmer (2009) and Wiktion
 sources = ["bremmer-2009", "wiktionary-ofs"]
 match = [{ sound = "e", length = "short" }, { sound = "i", length = "short" }]
 action = { merge = { ipa = "ei", class = "vowel", diphthong = true } }
+
+[[sound_rule]]
+id = "ofs.initial-i-glide"
+note = "word-initial i before a vowel represents palatal glide j following Bremmer (2009) and Wiktionary"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "i", length = "short" }]
+left = [{ boundary = "#" }]
+right = [{ class = "vowel" }]
+action = { replace = { segments = [
+    { sound = "j", ipa = "j", class = "consonant", features = { place = "palatal", manner = "approximant", voice = "yes" } },
+] } }
+
+[[sound_rule]]
+id = "ofs.element-initial-i-glide"
+note = "element-initial i before a vowel represents palatal glide j following Bremmer (2009) and Wiktionary"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "i", length = "short" }]
+left = [{ boundary = "+" }]
+right = [{ class = "vowel" }]
+action = { replace = { segments = [
+    { sound = "j", ipa = "j", class = "consonant", features = { place = "palatal", manner = "approximant", voice = "yes" } },
+] } }
+
+# Stem-initial rising diphthongs (leaves disyllabic endings like -ia in āskia intact).
+
+[[sound_rule]]
+id = "ofs.rising-ia-long"
+note = "stem iā is reconstructed as rising diphthong i̯aː following Bremmer (2009) and Wiktionary"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "i", length = "short", first_vowel_in_element = true }, { sound = "a", length = "long" }]
+action = { merge = { ipa = "i̯aː", class = "vowel", features = { length = "long" }, diphthong = true } }
+
+[[sound_rule]]
+id = "ofs.rising-ia-short"
+note = "stem ia is reconstructed as rising diphthong i̯a following Bremmer (2009) and Wiktionary"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "i", length = "short", first_vowel_in_element = true }, { sound = "a", length = "short" }]
+action = { merge = { ipa = "i̯a", class = "vowel", diphthong = true } }
+
+[[sound_rule]]
+id = "ofs.rising-ie-long"
+note = "stem iē is reconstructed as rising diphthong i̯eː following Bremmer (2009) and Wiktionary"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "i", length = "short", first_vowel_in_element = true }, { sound = "e", length = "long" }]
+action = { merge = { ipa = "i̯eː", class = "vowel", features = { length = "long" }, diphthong = true } }
+
+[[sound_rule]]
+id = "ofs.rising-ie-short"
+note = "stem ie is reconstructed as rising diphthong i̯e following Bremmer (2009) and Wiktionary"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "i", length = "short", first_vowel_in_element = true }, { sound = "e", length = "short" }]
+action = { merge = { ipa = "i̯e", class = "vowel", diphthong = true } }
+
+[[sound_rule]]
+id = "ofs.rising-io-long"
+note = "stem iō is reconstructed as rising diphthong i̯oː following Bremmer (2009) and Wiktionary"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "i", length = "short", first_vowel_in_element = true }, { sound = "o", length = "long" }]
+action = { merge = { ipa = "i̯oː", class = "vowel", features = { length = "long" }, diphthong = true } }
+
+[[sound_rule]]
+id = "ofs.rising-io-short"
+note = "stem io is reconstructed as rising diphthong i̯o following Bremmer (2009) and Wiktionary"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "i", length = "short", first_vowel_in_element = true }, { sound = "o", length = "short" }]
+action = { merge = { ipa = "i̯o", class = "vowel", diphthong = true } }
+
+[[sound_rule]]
+id = "ofs.rising-iu-long"
+note = "stem iū is reconstructed as rising diphthong i̯uː following Bremmer (2009) and Wiktionary"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "i", length = "short", first_vowel_in_element = true }, { sound = "u", length = "long" }]
+action = { merge = { ipa = "i̯uː", class = "vowel", features = { length = "long" }, diphthong = true } }
+
+[[sound_rule]]
+id = "ofs.rising-iu-short"
+note = "stem iu is reconstructed as rising diphthong i̯u following Bremmer (2009) and Wiktionary"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "i", length = "short", first_vowel_in_element = true }, { sound = "u", length = "short" }]
+action = { merge = { ipa = "i̯u", class = "vowel", diphthong = true } }
+
+# Unmarked vowel-length refusals (scoped per compound element).
+
+[[sound_rule]]
+id = "ofs.unmarked-vowel-length"
+note = "Spelling without macrons does not decide vowel length in an open syllable within the same element"
+sources = ["richthofen-1840", "bremmer-2009"]
+match = [{ class = "vowel", length = "short", diphthong = false }]
+right = [{ class = "consonant" }, { class = "vowel" }]
+word_guard = { lacks_any_char = ["ā", "ē", "ī", "ō", "ū", "ǣ"] }
+action = { refuse = { reason = "vowel length is not marked in this spelling" } }
+
+[[sound_rule]]
+id = "ofs.unmarked-monosyllable-open"
+note = "Spelling without macrons does not decide vowel length in an open final syllable"
+sources = ["richthofen-1840", "bremmer-2009"]
+match = [{ class = "vowel", length = "short", diphthong = false, first_vowel_in_element = true }]
+right = [{ boundary = "#" }]
+word_guard = { lacks_any_char = ["ā", "ē", "ī", "ō", "ū", "ǣ"] }
+action = { refuse = { reason = "vowel length is not marked in this spelling" } }
+
+[[sound_rule]]
+id = "ofs.unmarked-monosyllable-single-coda"
+note = "Spelling without macrons does not decide vowel length before a single short final consonant"
+sources = ["richthofen-1840", "bremmer-2009"]
+match = [{ class = "vowel", length = "short", diphthong = false, first_vowel_in_element = true }]
+right = [{ class = "consonant", length = "short" }, { boundary = "#" }]
+word_guard = { lacks_any_char = ["ā", "ē", "ī", "ō", "ū", "ǣ"] }
+action = { refuse = { reason = "vowel length is not marked in this spelling" } }
+
+[[sound_rule]]
+id = "ofs.unmarked-element-open"
+note = "Spelling without macrons does not decide vowel length in an open compound element"
+sources = ["richthofen-1840", "bremmer-2009"]
+match = [{ class = "vowel", length = "short", diphthong = false, first_vowel_in_element = true }]
+right = [{ boundary = "+" }]
+word_guard = { lacks_any_char = ["ā", "ē", "ī", "ō", "ū", "ǣ"] }
+action = { refuse = { reason = "vowel length is not marked in this spelling" } }
+
+[[sound_rule]]
+id = "ofs.unmarked-element-single-coda"
+note = "Spelling without macrons does not decide vowel length before a single short consonant at an element boundary"
+sources = ["richthofen-1840", "bremmer-2009"]
+match = [{ class = "vowel", length = "short", diphthong = false, first_vowel_in_element = true }]
+right = [{ class = "consonant", length = "short" }, { boundary = "+" }]
+word_guard = { lacks_any_char = ["ā", "ē", "ī", "ō", "ū", "ǣ"] }
+action = { refuse = { reason = "vowel length is not marked in this spelling" } }
+
+# Consonant rules.
 
 [[sound_rule]]
 id = "ofs.v-original"
@@ -98,6 +248,15 @@ note = "h before a vowel is reconstructed as glottal h following Bremmer (2009) 
 sources = ["bremmer-2009", "wiktionary-ofs"]
 match = [{ sound = "x" }]
 left = [{ boundary = "#" }]
+right = [{ class = "vowel" }]
+action = { set_ipa = { ipa = "h" } }
+
+[[sound_rule]]
+id = "ofs.h-element-initial"
+note = "h at the start of a compound element before a vowel is reconstructed as glottal h following Bremmer (2009) and Wiktionary"
+sources = ["bremmer-2009", "wiktionary-ofs"]
+match = [{ sound = "x" }]
+left = [{ boundary = "+" }]
 right = [{ class = "vowel" }]
 action = { set_ipa = { ipa = "h" } }
 

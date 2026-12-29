@@ -1,7 +1,7 @@
 format_version = 1
 language = "gem-pro"
 phonology_profile = "gem-pro.wiktionary"
-version = "1.0.0"
+version = "1.1.0"
 period_note = "Reconstructed Proto-Germanic following Ringe (2017), Kroonen (2013), and Wiktionary"
 sources = ["wiktionary-gem-pro", "ringe-2017", "kroonen-2013"]
 
@@ -220,4 +220,58 @@ prefix = "fra"
 min_remaining_syllables = 1
 only_with_boundary = true
 note = "prefix fra- is unstressed before a compound boundary following Ringe (2017)"
+sources = ["ringe-2017"]
+
+[[stress.unstressed_prefixes]]
+id = "gem.verb-prefix-ana"
+prefix = "ana"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix ana- is unstressed following Ringe (2017)"
+sources = ["ringe-2017"]
+
+[[stress.unstressed_prefixes]]
+id = "gem.verb-prefix-and"
+prefix = "and"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix and- is unstressed following Ringe (2017)"
+sources = ["ringe-2017"]
+
+[[stress.unstressed_prefixes]]
+id = "gem.verb-prefix-af"
+prefix = "af"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix af- is unstressed following Ringe (2017)"
+sources = ["ringe-2017"]
+
+[[stress.unstressed_prefixes]]
+id = "gem.verb-prefix-in"
+prefix = "in"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix in- is unstressed following Ringe (2017)"
+sources = ["ringe-2017"]
+
+[[stress.unstressed_prefixes]]
+id = "gem.verb-prefix-furi"
+prefix = "furi"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix furi- is unstressed following Ringe (2017)"
+sources = ["ringe-2017"]
+
+[[stress.unstressed_prefixes]]
+id = "gem.verb-prefix-umbi"
+prefix = "umbi"
+min_remaining_syllables = 1
+only_with_boundary = true
+word_classes = ["verb"]
+note = "verbal prefix umbi- is unstressed following Ringe (2017)"
 sources = ["ringe-2017"]

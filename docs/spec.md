@@ -34,14 +34,22 @@ At compile time, `build.rs` validates all TOML files under `crates/wurda-pronoun
 
 - `0..8`: magic `b"WURDAVP\0"`
 - `8..10`: `format_major` (`u16` LE, currently `1`)
-- `10..12`: `format_minor` (`u16` LE, currently `1`)
+- `10..12`: `format_minor` (`u16` LE, currently `2`)
 - `12..14`: `content_version_len` (`u16` LE, `1..=64`)
 - `14..(14 + len)`: UTF-8 `content_version` (`YYYY.MM.COUNTER`)
 - next 32 bytes: SHA-256 digest of payload bytes
 - next 4 bytes: `payload_len` (`u32` LE, capped at 1 MiB)
 - remaining bytes: `postcard`-encoded `RulePackPayload`
 
-Runtime loading verifies magic, major version, content version format, payload length bound, and SHA-256 hash before decoding.
+Runtime loading verifies magic, major and minor version, content version format, payload length bound, and SHA-256 hash before decoding. Any unknown `format_minor` is rejected because the `postcard` payload layout is positional.
+
+## Spoken-form derivation (`spoken_from_wiktionary`)
+
+`Pronouncer::spoken_from_wiktionary` derives a single spoken IPA string for speech synthesis without modifying Wiktionary's display text:
+
+- For Old Norse (`non`), it always applies the settled c. 1200 rule set (`v`, no nasal vowels, syllabic `r`).
+- When Wiktionary provides a bracketed phonetic variant `[...]`, it prefers that variant (normalizing mixed Proto-Germanic `a, f, h` to `ɑ, ɸ, x`).
+- Otherwise it applies the language's allophone pass to Wiktionary's broad IPA while keeping its stress. These IPA-to-IPA allophone rules live in `src/spoken.rs` rather than the spelling TOML files because the TOML engine maps orthography (via `wurda-alphabet`) to IPA, not IPA to IPA. Every transformation cites registered sources from `data/sources.toml` (`ringe-2017`, `kroonen-2013`, `campbell-1959`, `hogg-1992`, `braune-heidermanns-2004`, `wright-1910`, `bremmer-2009`, `gordon-1957`, `noreen-1923`). A unit test checks that every emitted source ID exists in the registry.
 
 ## Input bounds and errors
 

@@ -37,7 +37,7 @@ fn old_norse_ulfr_and_line() {
     assert!(line.undecided.is_empty());
     let ipa = line.ipa.expect("full line ipa");
     assert!(ipa.contains(','), "expected comma pause in {ipa}");
-    assert!(ipa.contains("ˈfrɛndr̩"), "expected ˈfrɛndr̩ in {ipa}");
+    assert!(ipa.contains("ˈfrɛːndr̩"), "expected ˈfrɛːndr̩ in {ipa}");
     let last_word = match line.words.last().unwrap() {
         WordPronunciation::Pronounced(pw) => pw,
         other => panic!("expected pronounced last word, got {other:?}"),

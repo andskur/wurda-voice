@@ -1,7 +1,7 @@
 format_version = 1
 language = "non"
 phonology_profile = "non.wiktionary"
-version = "1.0.0"
+version = "1.1.0"
 period_note = "Old Norse around 1200 following Gordon (1957), Noreen (1923), and Wiktionary"
 sources = ["wiktionary-non", "gordon-1957", "noreen-1923"]
 
@@ -15,6 +15,20 @@ sound = "a"
 ipa = "a"
 note = "Old Norse short a is transcribed as open front a following Wiktionary"
 sources = ["wiktionary-non", "gordon-1957"]
+
+[[defaults.default_ipa]]
+sound = "ɛ"
+length = "short"
+ipa = "ɛː"
+note = "Normalised Old Norse æ is always long ɛː according to Gordon (1957, sec. 13) and Noreen (1923, sec. 49)"
+sources = ["gordon-1957", "noreen-1923", "wiktionary-non"]
+
+[[defaults.default_ipa]]
+sound = "ɛ"
+length = "long"
+ipa = "ɛː"
+note = "Old Norse ǽ is long ɛː according to Gordon (1957, sec. 13) and Noreen (1923, sec. 49)"
+sources = ["gordon-1957", "noreen-1923", "wiktionary-non"]
 
 [[defaults.default_ipa]]
 sound = "g"
@@ -67,21 +81,24 @@ match = [{ sound = "n", length = "short" }]
 right = [{ sound = ["k", "g"] }]
 action = { set_ipa = { ipa = "ŋ", features = { place = "velar" } } }
 
+# Gordon (1957, sec. 25) and Noreen (1923, sec. 37): non-geminate g is a voiced velar
+# fricative medially and finally (including after r and l) except in ng, gg, and before s or t.
+
 [[sound_rule]]
-id = "non.g-fricative-post-vowel"
-note = "non-geminate g after a vowel and not before n, t, s, k, or g is velar fricative ɣ according to Gordon (1957)"
+id = "non.g-fricative-post-sonorant"
+note = "non-geminate g after a vowel, r, or l and not before n, t, s, k, or g is fricative ɣ according to Gordon (1957, sec. 25) and Noreen (1923, sec. 37)"
 sources = ["gordon-1957", "noreen-1923"]
 match = [{ sound = "g", length = "short" }]
-left = [{ class = "vowel" }]
+left = [{ sound = ["a", "e", "ɛ", "i", "o", "ɔ", "u", "y", "ø", "r", "l"] }]
 right = [{ not_sound = ["n", "t", "s", "k", "g"] }]
 action = { set_ipa = { ipa = "ɣ", features = { manner = "fricative" } } }
 
 [[sound_rule]]
-id = "non.g-fricative-final-after-vowel"
-note = "word-final g after a vowel is velar fricative ɣ according to Gordon (1957) and Noreen (1923)"
+id = "non.g-fricative-final-after-sonorant"
+note = "word-final g after a vowel, r, or l is fricative ɣ according to Gordon (1957, sec. 25) and Noreen (1923, sec. 37)"
 sources = ["gordon-1957", "noreen-1923"]
 match = [{ sound = "g", length = "short" }]
-left = [{ class = "vowel" }]
+left = [{ sound = ["a", "e", "ɛ", "i", "o", "ɔ", "u", "y", "ø", "r", "l"] }]
 right = [{ boundary = "#" }]
 action = { set_ipa = { ipa = "ɣ", features = { manner = "fricative" } } }
 
@@ -166,3 +183,24 @@ mark_monosyllable = false
 mark_secondary_in_compounds = true
 compound_note = "secondary stress is placed on the first syllable of a later compound element following Gordon (1957)"
 compound_sources = ["gordon-1957"]
+no_secondary_after_prefixes = ["ú", "ó"]
+
+[[stress.unstressed_prefixes]]
+id = "non.prefix-u-neg"
+prefix = "ú"
+min_remaining_syllables = 1
+only_with_boundary = false
+keep_stressed = true
+exclude_words = ["úfr", "úffúinn"]
+note = "negative prefix ú- keeps primary stress and blocks voicing of following f across the prefix boundary following Gordon (1957) and Noreen (1923)"
+sources = ["gordon-1957", "noreen-1923"]
+
+[[stress.unstressed_prefixes]]
+id = "non.prefix-o-neg"
+prefix = "ó"
+min_remaining_syllables = 1
+only_with_boundary = false
+keep_stressed = true
+exclude_words = ["óflunarmaðr"]
+note = "negative prefix ó- keeps primary stress and blocks voicing of following f across the prefix boundary following Gordon (1957) and Noreen (1923)"
+sources = ["gordon-1957", "noreen-1923"]
