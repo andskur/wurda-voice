@@ -374,11 +374,7 @@ fn check_kokoro_mappable(ipa: &str, kokoro_tokens: &BTreeSet<String>) -> Result<
         .replace("ʍ", "hw")
         .replace("ɫ", "l")
         .replace('g', "ɡ")
-        .replace('ɡ', "ɡ")
         .replace('χ', "x")
-        .replace('r', "r")
-        .replace('ɾ', "ɾ")
-        .replace('ː', "ː")
         .replace(':', "ː")
         .replace('ˑ', "")
         .replace('ʷ', "w");
