@@ -38,6 +38,16 @@ fn old_norse_ulfr_and_line() {
     let ipa = line.ipa.expect("full line ipa");
     assert!(ipa.contains(','), "expected comma pause in {ipa}");
     assert!(ipa.contains("ˈfrɛndr̩"), "expected ˈfrɛndr̩ in {ipa}");
+    let last_word = match line.words.last().unwrap() {
+        WordPronunciation::Pronounced(pw) => pw,
+        other => panic!("expected pronounced last word, got {other:?}"),
+    };
+    let last_r = last_word
+        .trace
+        .iter()
+        .find(|s| s.rule == "non.syllabic-r")
+        .expect("syllabic-r on frændr");
+    assert_eq!(&line.input[last_r.span.start..last_r.span.end], "r");
 
     let dagr = match p.pronounce_word("non", "dagr").unwrap() {
         WordPronunciation::Pronounced(pw) => pw,
@@ -156,6 +166,9 @@ fn old_english_prefixes_diphthongs_and_boundaries() {
         ("ċēosan", "ˈtʃeoː.zɑn"),
         ("heofon", "ˈheo.von"),
         ("cyning", "ˈky.niŋɡ"),
+        ("ġeendian", "jeˈen.di.ɑn"),
+        ("ġeunnan", "jeˈun.nɑn"),
+        ("ġeiċan", "jeˈi.tʃɑn"),
     ] {
         let pw = match p.pronounce_word("ang", input).unwrap() {
             WordPronunciation::Pronounced(pw) => pw,
@@ -444,6 +457,15 @@ compound_sources = ["known"]
         "[[sound_rule]]\nid = \"bad.orig\"\nnote = \"bad\"\nsources = [\"known\"]\nmatch = [{ original = \"!\" }]\naction = { set_ipa = { ipa = \"x\" } }\n\n[syllables]",
     );
     fs::write(langs.join("non.toml"), bad_orig).unwrap();
+    assert!(compile_rule_pack_from_dir(&tmp, "2026.12.1").is_err());
+
+    let bad_cluster_sub = empty_src_lang
+        .replace("sources = []", "sources = [\"known\"]")
+        .replace(
+            "[defaults]",
+            "[defaults]\n[[defaults.input_substitutions]]\nfrom = \"q\u{0323}\"\nto = \"qa\"\nnote = \"mismatched cluster count\"\nsources = [\"known\"]",
+        );
+    fs::write(langs.join("non.toml"), bad_cluster_sub).unwrap();
     assert!(compile_rule_pack_from_dir(&tmp, "2026.12.1").is_err());
 
     let _ = fs::remove_dir_all(&tmp);

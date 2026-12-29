@@ -287,7 +287,7 @@ impl Pronouncer {
         let tokens = tokenize_text(text);
         let word_count = tokens
             .iter()
-            .filter(|t| matches!(t, Token::Word(_)))
+            .filter(|t| matches!(t, Token::Word(..)))
             .count();
         if word_count == 0 {
             return Err(PronounceError::EmptyInput);
@@ -310,16 +310,18 @@ impl Pronouncer {
                 Token::Punct(p) => {
                     joined.push_str(p);
                 }
-                Token::Word(w) => {
+                Token::Word(offset, w) => {
                     if need_space {
                         joined.push(' ');
                     }
-                    let res = pronounce_single_word(&self.alphabet, lang, w, w, 0)?;
-                    match &res {
+                    let mut res = pronounce_single_word(&self.alphabet, lang, text, w, offset)?;
+                    match &mut res {
                         WordPronunciation::Pronounced(pw) => {
+                            pw.input = w.to_owned();
                             joined.push_str(&pw.ipa);
                         }
                         WordPronunciation::Undecided(uw) => {
+                            uw.input = w.to_owned();
                             all_pronounced = false;
                             undecided.push(uw.clone());
                         }
@@ -342,7 +344,7 @@ impl Pronouncer {
 }
 
 enum Token<'a> {
-    Word(&'a str),
+    Word(usize, &'a str),
     Punct(&'a str),
 }
 
@@ -352,20 +354,36 @@ fn is_pause_punct(ch: char) -> bool {
 
 fn tokenize_text(text: &str) -> Vec<Token<'_>> {
     let mut tokens = Vec::new();
-    for raw in text.split_whitespace() {
+    let mut idx = 0usize;
+    let bytes = text.as_bytes();
+    while idx < bytes.len() {
+        let ch = text[idx..].chars().next().expect("valid utf8");
+        if ch.is_whitespace() {
+            idx += ch.len_utf8();
+            continue;
+        }
+        let raw_start = idx;
+        while idx < bytes.len() {
+            let c = text[idx..].chars().next().expect("valid utf8");
+            if c.is_whitespace() {
+                break;
+            }
+            idx += c.len_utf8();
+        }
+        let raw = &text[raw_start..idx];
         let mut start = 0usize;
-        for (idx, ch) in raw.char_indices() {
-            if is_pause_punct(ch) {
-                if idx > start {
-                    tokens.push(Token::Word(&raw[start..idx]));
+        for (rel, c) in raw.char_indices() {
+            if is_pause_punct(c) {
+                if rel > start {
+                    tokens.push(Token::Word(raw_start + start, &raw[start..rel]));
                 }
-                let end = idx + ch.len_utf8();
-                tokens.push(Token::Punct(&raw[idx..end]));
+                let end = rel + c.len_utf8();
+                tokens.push(Token::Punct(&raw[rel..end]));
                 start = end;
             }
         }
         if start < raw.len() {
-            tokens.push(Token::Word(&raw[start..]));
+            tokens.push(Token::Word(raw_start + start, &raw[start..]));
         }
     }
     tokens

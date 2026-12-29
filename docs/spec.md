@@ -34,7 +34,7 @@ At compile time, `build.rs` validates all TOML files under `crates/wurda-pronoun
 
 - `0..8`: magic `b"WURDAVP\0"`
 - `8..10`: `format_major` (`u16` LE, currently `1`)
-- `10..12`: `format_minor` (`u16` LE, currently `0`)
+- `10..12`: `format_minor` (`u16` LE, currently `1`)
 - `12..14`: `content_version_len` (`u16` LE, `1..=64`)
 - `14..(14 + len)`: UTF-8 `content_version` (`YYYY.MM.COUNTER`)
 - next 32 bytes: SHA-256 digest of payload bytes

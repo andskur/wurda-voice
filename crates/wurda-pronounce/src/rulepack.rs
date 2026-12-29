@@ -29,7 +29,7 @@ pub const RULE_PACK_MAGIC: &[u8; 8] = b"WURDAVP\0";
 pub const RULE_PACK_FORMAT_MAJOR: u16 = 1;
 
 /// Current supported binary rule pack minor version.
-pub const RULE_PACK_FORMAT_MINOR: u16 = 0;
+pub const RULE_PACK_FORMAT_MINOR: u16 = 1;
 
 /// Maximum allowed byte length of `content_version`.
 pub const MAX_CONTENT_VERSION_LEN: usize = 64;
@@ -240,8 +240,8 @@ pub(crate) fn validate_payload(payload: &RulePackPayload) -> Result<(), Pronounc
                 &lang.language,
                 &format!("input_substitutions '{}'", sub.from),
             )?;
-            let from_len = sub.from.nfc().collect::<String>().chars().count();
-            let to_len = sub.to.nfc().collect::<String>().chars().count();
+            let from_len = split_clusters(&sub.from, 0).len();
+            let to_len = split_clusters(&sub.to, 0).len();
             if from_len == 0 || to_len == 0 {
                 return Err(PronounceError::RulePack {
                     detail: format!(
@@ -253,7 +253,7 @@ pub(crate) fn validate_payload(payload: &RulePackPayload) -> Result<(), Pronounc
             if from_len != to_len {
                 return Err(PronounceError::RulePack {
                     detail: format!(
-                        "language '{}' input_substitutions '{}': from ({from_len}) and to ({to_len}) must have the same character count",
+                        "language '{}' input_substitutions '{}': from ({from_len}) and to ({to_len}) must have the same cluster count",
                         lang.language, sub.from
                     ),
                 });
@@ -633,4 +633,32 @@ fn read_u16(bytes: &[u8], cursor: &mut usize, field: &str) -> Result<u16, Pronou
 fn read_u32(bytes: &[u8], cursor: &mut usize, field: &str) -> Result<u32, PronounceError> {
     let slice = read_exact(bytes, cursor, 4, field)?;
     Ok(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
+}
+
+/// Splits `text` into base-character-plus-combining-mark clusters with byte offsets shifted by `base_offset`.
+pub(crate) fn split_clusters(text: &str, base_offset: usize) -> Vec<(String, usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for (byte_idx, ch) in text.char_indices() {
+        let end = byte_idx + ch.len_utf8();
+        if is_combining_mark(ch)
+            && let Some(last) = out.last_mut()
+        {
+            last.1 = end;
+        } else {
+            out.push((byte_idx, end));
+        }
+    }
+    out.into_iter()
+        .map(|(s, e)| {
+            let nfc_lower = text[s..e].nfc().collect::<String>().to_lowercase();
+            (nfc_lower, base_offset + s, base_offset + e)
+        })
+        .collect()
+}
+
+pub(crate) fn is_combining_mark(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F
+    )
 }

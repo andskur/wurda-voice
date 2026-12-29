@@ -16,6 +16,7 @@ use crate::pronouncer::{
     PronounceStage, PronounceTraceStep, PronouncedWord, PronunciationLabel, StressLevel, Syllable,
     UndecidedWord, WordPronunciation,
 };
+use crate::rulepack::split_clusters;
 
 #[derive(Debug, Clone)]
 enum WorkItem {
@@ -403,15 +404,18 @@ fn apply_input_substitutions(
     }
 
     let clusters = split_clusters(trimmed, base_offset);
-    let prepared: Vec<(Vec<String>, Vec<char>)> = subs
+    let prepared: Vec<(Vec<String>, Vec<String>)> = subs
         .iter()
         .map(|s| {
             let from_clusters: Vec<String> = split_clusters(&s.from, 0)
                 .into_iter()
                 .map(|(nfc_lower, _, _)| nfc_lower)
                 .collect();
-            let to_chars: Vec<char> = s.to.nfc().collect();
-            (from_clusters, to_chars)
+            let to_clusters: Vec<String> = split_clusters(&s.to, 0)
+                .into_iter()
+                .map(|(nfc_lower, _, _)| nfc_lower)
+                .collect();
+            (from_clusters, to_clusters)
         })
         .collect();
 
@@ -420,8 +424,8 @@ fn apply_input_substitutions(
     let mut idx = 0usize;
 
     while idx < clusters.len() {
-        let mut matched: Option<(usize, &[char])> = None;
-        for (from_clusters, to_chars) in &prepared {
+        let mut matched: Option<(usize, &[String])> = None;
+        for (from_clusters, to_clusters) in &prepared {
             let k = from_clusters.len();
             if k > 0
                 && idx + k <= clusters.len()
@@ -431,16 +435,17 @@ fn apply_input_substitutions(
                     .all(|(f, (c, _, _))| f == c)
                 && matched.is_none_or(|(best_k, _)| k > best_k)
             {
-                matched = Some((k, to_chars.as_slice()));
+                matched = Some((k, to_clusters.as_slice()));
             }
         }
 
-        if let Some((k, to_chars)) = matched {
-            for (j, ch) in to_chars.iter().enumerate() {
+        if let Some((k, to_clusters)) = matched {
+            for (j, cl) in to_clusters.iter().enumerate() {
                 let seg_start = seg_input.len();
-                seg_input.push(*ch);
+                seg_input.push_str(cl);
                 let seg_end = seg_input.len();
-                let (_, orig_start, orig_end) = clusters[idx + j];
+                let src_idx = idx + j.min(k - 1);
+                let (_, orig_start, orig_end) = clusters[src_idx];
                 char_map.push((seg_start, seg_end, orig_start, orig_end));
             }
             idx += k;
@@ -457,33 +462,6 @@ fn apply_input_substitutions(
     }
 
     (seg_input, char_map)
-}
-
-fn split_clusters(text: &str, base_offset: usize) -> Vec<(String, usize, usize)> {
-    let mut out: Vec<(usize, usize)> = Vec::new();
-    for (byte_idx, ch) in text.char_indices() {
-        let end = byte_idx + ch.len_utf8();
-        if is_combining_mark(ch)
-            && let Some(last) = out.last_mut()
-        {
-            last.1 = end;
-        } else {
-            out.push((byte_idx, end));
-        }
-    }
-    out.into_iter()
-        .map(|(s, e)| {
-            let nfc_lower = text[s..e].nfc().collect::<String>().to_lowercase();
-            (nfc_lower, base_offset + s, base_offset + e)
-        })
-        .collect()
-}
-
-fn is_combining_mark(ch: char) -> bool {
-    matches!(
-        ch as u32,
-        0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F
-    )
 }
 
 fn map_span_back(
@@ -565,10 +543,17 @@ fn apply_inferred_prefix_boundaries(items: &mut Vec<WorkItem>, lang: &LanguagePr
             continue;
         }
 
+        let last_prefix_sound = match &items[end_idx - 1] {
+            WorkItem::Unit(seg) => seg.sound.as_str(),
+            WorkItem::Boundary(_) => "",
+        };
         let safe_boundary = match &items[end_idx] {
             WorkItem::Unit(seg) if seg.class == SoundClass::Vowel => {
-                // Do not split a prefix vowel from a short following vowel (e.g. Old English diphthongs ea, eo).
-                seg.features.length == Some(SegmentLength::Long)
+                // Only block splitting when the prefix vowel and a short following vowel would form a diphthong.
+                let forms_diphthong = seg.features.length != Some(SegmentLength::Long)
+                    && ((last_prefix_sound == "e" && matches!(seg.sound.as_str(), "a" | "o"))
+                        || (last_prefix_sound == "i" && seg.sound == "e"));
+                !forms_diphthong
             }
             WorkItem::Unit(_) => {
                 let mut cluster = Vec::new();
