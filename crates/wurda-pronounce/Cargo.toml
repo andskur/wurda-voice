@@ -5,8 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-# VOICE-STAGE-DEP: enable publishing after release approval
-publish = false
 readme = "README.md"
 description = "Spelling to reconstructed phonetic spelling (IPA) engine for Wurda"
 keywords = ["ipa", "pronunciation", "proto-germanic", "old-norse", "linguistics"]
