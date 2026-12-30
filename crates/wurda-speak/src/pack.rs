@@ -702,4 +702,41 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
         let _ = fs::remove_dir_all(&outside);
     }
+
+    #[test]
+    fn flat_github_release_manifest_with_attribution_and_licences_loads() {
+        let base =
+            std::env::temp_dir().join(format!("wurda-speak-flat-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let mut files = write_synthetic_pack(&base);
+        for (name, bytes, lic) in [
+            ("ATTRIBUTION.md", b"# Attribution\n".as_slice(), "MPL-2.0"),
+            ("Apache-2.0.txt", b"Apache 2.0\n".as_slice(), "Apache-2.0"),
+            (
+                "CC-BY-SA-3.0.txt",
+                b"CC BY-SA 3.0\n".as_slice(),
+                "CC-BY-SA-3.0",
+            ),
+            ("CC0-1.0.txt", b"CC0 1.0\n".as_slice(), "CC0-1.0"),
+            ("MIT-knn-vc.txt", b"MIT\n".as_slice(), "MIT"),
+        ] {
+            fs::write(base.join(name), bytes).unwrap();
+            files.push(serde_json::json!({
+                "name": name,
+                "path": name,
+                "size": bytes.len(),
+                "sha256": sha_hex(bytes),
+                "licence": lic,
+            }));
+        }
+        assert_eq!(files.len(), 11);
+        for entry in &files {
+            let p = entry["path"].as_str().unwrap();
+            assert!(!p.contains('/'), "expected flat path, got {p}");
+        }
+        write_manifest(&base, serde_json::Value::Array(files), 1, "float32");
+        let ok = LoadedPackMeta::load(&base, &PackOverrides::default()).unwrap();
+        assert_eq!(ok.manifest.files.len(), 11);
+        let _ = fs::remove_dir_all(&base);
+    }
 }

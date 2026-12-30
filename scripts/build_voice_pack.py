@@ -13,7 +13,8 @@ No models or recordings are committed to the repository. This script:
    (requires onnxconverter-common unless --skip-quant is passed) and measures
    sizes and numerical diffs against fp32.
 5. Writes manifest.json (sizes, SHA-256 checksums, SPDX licences, speaker and
-   synthetic-voice notice) and requires copying ATTRIBUTION.md and LICENSES/.
+   synthetic-voice notice) using flat file paths suitable for GitHub Releases,
+   and copies ATTRIBUTION.md and the four licence texts into the pack root.
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ import soxr
 import torch
 
 VOICE_ID = "free-man-2"
-PACK_VERSION = "2026.12.2"
+PACK_VERSION = "2026.12.3"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 KOKORO_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2"
@@ -326,11 +327,12 @@ def main() -> int:
 
     cache_dir: Path = args.cache_dir
     out_dir: Path = args.out_dir
-    fp32_dir = out_dir / "fp32"
+    fp32_dir = out_dir
     quant_dir = out_dir / "quant"
     work_dir = cache_dir / "work"
-    fp32_dir.mkdir(parents=True, exist_ok=True)
-    quant_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if not args.skip_quant:
+        quant_dir.mkdir(parents=True, exist_ok=True)
     work_dir.mkdir(parents=True, exist_ok=True)
 
     attr_src = REPO_ROOT / "ATTRIBUTION.md"
@@ -533,7 +535,26 @@ def main() -> int:
         (out_dir / "quant_report.json").write_text(json.dumps(quant_report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(quant_report, indent=2), flush=True)
 
-    # 7. Write manifest.json and copy required ATTRIBUTION.md + LICENSES/.
+    # 7. Copy required ATTRIBUTION.md + licence texts flat into out_dir and write manifest.json.
+    attr_dst = out_dir / "ATTRIBUTION.md"
+    shutil.copy2(attr_src, attr_dst)
+    licence_file_specs = [
+        ("Apache-2.0.txt", "Apache-2.0", "Apache License 2.0 text (Kokoro 82M 1.0)"),
+        ("CC-BY-SA-3.0.txt", "CC-BY-SA-3.0", "Creative Commons Attribution-ShareAlike 3.0 text (WavLM-Large 6-layer encoder)"),
+        ("CC0-1.0.txt", "CC0-1.0", "Creative Commons Zero 1.0 text (Thorsten-Voice Dataset 2022.10)"),
+        ("MIT-knn-vc.txt", "MIT", "MIT License text (kNN-VC HiFi-GAN vocoder)"),
+    ]
+    copied_licences: list[tuple[str, Path, str, str | None, str | None]] = [
+        ("ATTRIBUTION.md", attr_dst, "MPL-2.0", "Voice pack attribution, synthetic-voice disclaimer, and non-endorsement notice", None),
+    ]
+    for lic_name, lic_spdx, lic_note in licence_file_specs:
+        src_txt = lic_src / lic_name
+        if not src_txt.is_file():
+            raise RuntimeError(f"missing required licence text: {src_txt}")
+        dst_txt = out_dir / lic_name
+        shutil.copy2(src_txt, dst_txt)
+        copied_licences.append((lic_name, dst_txt, lic_spdx, lic_note, None))
+
     file_specs = [
         ("kokoro_d.onnx", kok_onnx, "Apache-2.0", "modified kokoro-multi-lang-v1_0/model.onnx (duration output exposed; random nodes replaced with fixed-seed tables)", None),
         ("kokoro_tokens.txt", tokens_txt, "Apache-2.0", None, None),
@@ -541,7 +562,7 @@ def main() -> int:
         ("wavlm_enc6.onnx", enc_onnx, "CC-BY-SA-3.0", "first 6 encoder layers of Microsoft WavLM-Large.pt; project chooses CC-BY-SA-3.0 conservatively", "WavLM-Large.pt"),
         ("hifigan_vocoder.onnx", voc_onnx, "MIT", "kNN-VC HiFi-GAN vocoder trained on WavLM features", "prematch_g_02500000.pt"),
         ("thorsten_pool.bin", pool_bin, "CC0-1.0 AND CC-BY-SA-3.0", "WavLM layer-6 feature frames computed from CC0-1.0 Thorsten-Voice 2022.10 recordings by wavlm_enc6.onnx", "ThorstenVoice-Dataset_2022.10.zip + wavlm_enc6.onnx"),
-    ]
+    ] + copied_licences
     files_manifest = []
     total_bytes = 0
     for name, path, licence, note, derived_from in file_specs:
@@ -549,7 +570,7 @@ def main() -> int:
         total_bytes += sz
         entry = {
             "name": name,
-            "path": f"fp32/{name}",
+            "path": name,
             "size": sz,
             "sha256": sha256_file(path),
             "licence": licence,
@@ -582,13 +603,7 @@ def main() -> int:
     }
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
-    shutil.copy2(attr_src, out_dir / "ATTRIBUTION.md")
-    lic_dst = out_dir / "LICENSES"
-    if lic_dst.exists():
-        shutil.rmtree(lic_dst)
-    shutil.copytree(lic_src, lic_dst)
-
-    print(f"DONE voice pack fp32 total: {total_bytes / 1e6:.1f} MB -> {out_dir}", flush=True)
+    print(f"DONE voice pack ({len(files_manifest)} flat files) total: {total_bytes / 1e6:.1f} MB -> {out_dir}", flush=True)
     return 0
 
 
