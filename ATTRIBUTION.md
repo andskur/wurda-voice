@@ -1,6 +1,6 @@
 # Attribution and licences for the Wurda voice pack
 
-The Wurda voice pack ("Free man 2") bundles separately licensed models and WavLM-encoded features of public-domain speech recordings. No models or recordings are committed to this repository; they are downloaded by `scripts/build_voice_pack.py` with pinned versions and SHA-256 checksums. Every built pack includes this file and the full licence texts under `LICENSES/`.
+The Wurda voice pack ("Free man 2") bundles separately licensed models and WavLM-encoded features of public-domain speech recordings. No models or recordings are committed to this repository; they are downloaded by `scripts/build_voice_pack.py` with pinned versions and SHA-256 checksums. Every built pack includes this file and the four full licence texts in the pack root (`ATTRIBUTION.md`, `Apache-2.0.txt`, `MIT-knn-vc.txt`, `CC-BY-SA-3.0.txt`, and `CC0-1.0.txt`), listed with sizes and SHA-256 checksums in `manifest.json` using flat paths.
 
 **This voice is made by a computer. It is not a recording of a real person speaking historical languages. Thorsten Müller has not endorsed this project or this voice, and this voice must not be used to impersonate him.**
 
@@ -8,10 +8,10 @@ The Wurda voice pack ("Free man 2") bundles separately licensed models and WavLM
 
 | Component | Work title & source | Copyright | Licence (SPDX) | Full text |
 | --- | --- | --- | --- | --- |
-| Kokoro 82M 1.0 (`kokoro_d.onnx`, `kokoro_tokens.txt`, guide voice `em_alex.bin`) | *Kokoro-82M* (`https://huggingface.co/hexgrad/Kokoro-82M`), packaged by *sherpa-onnx* (`kokoro-multi-lang-v1_0.tar.bz2`) | Copyright hexgrad; packaging Copyright k2-fsa / sherpa-onnx authors | `Apache-2.0` | `LICENSES/Apache-2.0.txt` |
-| kNN-VC vocoder (`hifigan_vocoder.onnx` from `prematch_g_02500000.pt`) and source code | *bshall/knn-vc* at commit `c616845c4e309e24d5927f15adbdf277a3d65358` (vocoder weight from release `v0.1`) | Copyright 2023 MediaLab, Stellenbosch University | `MIT` | `LICENSES/MIT-knn-vc.txt` |
-| WavLM-Large (`wavlm_enc6.onnx`, first 6 encoder layers of `WavLM-Large.pt`) | *WavLM-Large* (`https://huggingface.co/microsoft/wavlm-large`, `https://github.com/microsoft/unilm/tree/master/wavlm`) | Copyright Microsoft Corporation | `CC-BY-SA-3.0` (project's chosen conservative treatment) | `LICENSES/CC-BY-SA-3.0.txt` |
-| Thorsten-Voice Dataset 2022.10 (`thorsten_pool.bin`, WavLM layer-6 feature frames of trimmed clips) | *Thorsten-Voice Dataset 2022.10* (`https://zenodo.org/records/7265581`) | Thorsten Müller and Dominik Kreutz (CC0 waiver; personality rights remain under CC0 §4a) | `CC0-1.0` source recordings; output of `CC-BY-SA-3.0` encoder | `LICENSES/CC0-1.0.txt` and `LICENSES/CC-BY-SA-3.0.txt` |
+| Kokoro 82M 1.0 (`kokoro_d.onnx`, `kokoro_tokens.txt`, guide voice `em_alex.bin`) | *Kokoro-82M* (`https://huggingface.co/hexgrad/Kokoro-82M`), packaged by *sherpa-onnx* (`kokoro-multi-lang-v1_0.tar.bz2`) | Copyright hexgrad; packaging Copyright k2-fsa / sherpa-onnx authors | `Apache-2.0` | `Apache-2.0.txt` |
+| kNN-VC vocoder (`hifigan_vocoder.onnx` from `prematch_g_02500000.pt`) and source code | *bshall/knn-vc* at commit `c616845c4e309e24d5927f15adbdf277a3d65358` (vocoder weight from release `v0.1`) | Copyright 2023 MediaLab, Stellenbosch University | `MIT` | `MIT-knn-vc.txt` |
+| WavLM-Large (`wavlm_enc6.onnx`, first 6 encoder layers of `WavLM-Large.pt`) | *WavLM-Large* (`https://huggingface.co/microsoft/wavlm-large`, `https://github.com/microsoft/unilm/tree/master/wavlm`) | Copyright Microsoft Corporation | `CC-BY-SA-3.0` (project's chosen conservative treatment) | `CC-BY-SA-3.0.txt` |
+| Thorsten-Voice Dataset 2022.10 (`thorsten_pool.bin`, WavLM layer-6 feature frames of trimmed clips) | *Thorsten-Voice Dataset 2022.10* (`https://zenodo.org/records/7265581`) | Thorsten Müller and Dominik Kreutz (CC0 waiver; personality rights remain under CC0 §4a) | `CC0-1.0` source recordings; output of `CC-BY-SA-3.0` encoder | `CC0-1.0.txt` and `CC-BY-SA-3.0.txt` |
 
 ### Kokoro-82M training audio credits
 
@@ -35,7 +35,7 @@ There is an upstream ambiguity in Microsoft's published licence files for `WavLM
 - Hugging Face `microsoft/wavlm-large/README.md` points to `https://github.com/microsoft/UniSpeech/blob/main/LICENSE` (Creative Commons Attribution-ShareAlike 3.0 Unported).
 - `microsoft/unilm` issue #1757 asks Microsoft to clarify which licence governs the pretrained weights; it is still open as of 2026-12-29.
 
-Under the maintainer's decision of 2026-12-29, this project chooses to treat `wavlm_enc6.onnx` conservatively under **CC-BY-SA-3.0** (`https://creativecommons.org/licenses/by-sa/3.0/`) as its own file with its own licence text in `LICENSES/CC-BY-SA-3.0.txt`. The `wurda-voice` Rust source code remains **MPL-2.0**.
+Under the maintainer's decision of 2026-12-29, this project chooses to treat `wavlm_enc6.onnx` conservatively under **CC-BY-SA-3.0** (`https://creativecommons.org/licenses/by-sa/3.0/`) as its own file with its own licence text in `CC-BY-SA-3.0.txt` (in this repository under `LICENSES/CC-BY-SA-3.0.txt`). The `wurda-voice` Rust source code remains **MPL-2.0**.
 
 ## Speaker reference selection
 
