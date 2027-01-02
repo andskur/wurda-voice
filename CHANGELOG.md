@@ -2,6 +2,20 @@
 
 All notable changes to `wurda-voice` are documented in this file.
 
+## [0.2.0] - 2027-01-02
+
+`wurda-pronounce` remains at `0.1.0`.
+
+### Added
+
+- `PackVerification` (`Full` default, `SkipSha256(&PackVerificationRecord)` opt-in, marked `#[non_exhaustive]`) for `LoadedPackMeta::load_with_verification` and `SpeechEngine::load_with_verification`.
+- `PackVerificationRecord`, `FileStamp` (both `#[non_exhaustive]`), `manifest_sha256`, `verify_pack_files_full`, and `SpeechEngine::verification_record()` to save and check manifest SHA-256, file sizes, and modification/change times in a sidecar `<dir>.verified.json` file. Records can only be produced by full SHA-256 verification.
+
+### Changed
+
+- `PackVerification::Full` now verifies every entry in `manifest.files` (including attribution and licence files), takes stamps from the open file handle, and loads ONNX models one at a time via `commit_from_memory`, dropping each buffer immediately to reduce peak memory.
+- `PackVerification::SkipSha256(&record)` binds the verification record into the load call, checks manifest SHA-256, safe relative paths, regular files, size bounds, exact manifest sizes, and recorded timestamps (using `file.metadata()` on open handles for tables and pool), and always SHA-256 verifies explicit `FileOverride` inputs. On non-Unix platforms without `ctime`, it always runs `Full`. On Unix, it loads the three ONNX models via `commit_from_file` and the speaker pool in parallel with `GraphOptimizationLevel::Level3`. Audio output is unchanged.
+
 ## [0.1.0] - 2026-12-30
 
 ### Added

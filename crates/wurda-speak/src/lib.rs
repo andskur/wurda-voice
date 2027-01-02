@@ -22,9 +22,9 @@ pub use ipa::{
     TokenInventory, ensure_primary_stress, normalize_ipa_for_kokoro, relocate_stress_before_vowel,
 };
 pub use pack::{
-    FEATURE_DIM, FileOverride, KOKORO_SAMPLE_RATE, LoadedPackMeta, ManifestFile,
-    OUTPUT_SAMPLE_RATE, PackOverrides, PoolMeta, STYLE_DIM, STYLE_ROWS, SpeakerInfo,
-    VoicePackManifest,
+    FEATURE_DIM, FileOverride, FileStamp, KOKORO_SAMPLE_RATE, LoadedPackMeta, ManifestFile,
+    OUTPUT_SAMPLE_RATE, PackOverrides, PackVerification, PackVerificationRecord, PoolMeta,
+    STYLE_DIM, STYLE_ROWS, SpeakerInfo, VoicePackManifest, manifest_sha256, verify_pack_files_full,
 };
 pub use resample::resample_24k_to_16k;
 pub use wav::{encode_wav_i16, write_wav_i16};

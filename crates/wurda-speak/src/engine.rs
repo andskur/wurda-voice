@@ -13,8 +13,11 @@ use ort::value::Tensor;
 use crate::error::SpeakError;
 use crate::ipa::ensure_primary_stress;
 use crate::pack::{
-    FEATURE_DIM, KOKORO_SAMPLE_RATE, LoadedPackMeta, OUTPUT_SAMPLE_RATE, PackOverrides, STYLE_DIM,
-    STYLE_ROWS, l2_normalize_rows,
+    FEATURE_DIM, FileStamp, KOKORO_SAMPLE_RATE, LoadedPackMeta, MAX_ONNX_BYTES, MAX_TOKENS_BYTES,
+    ManifestFile, OUTPUT_SAMPLE_RATE, PackOverrides, PackVerification, PackVerificationRecord,
+    STYLE_DIM, STYLE_ROWS, file_stamp_from_meta, l2_normalize_rows, load_and_prepare_pool,
+    prepare_pack_header, read_and_verify_bytes, resolve_effective_verification,
+    resolve_safe_pack_path, stream_verify_file,
 };
 use crate::resample::resample_24k_to_16k;
 
@@ -136,29 +139,61 @@ pub struct DebugTrace {
 /// Loaded offline speech synthesis engine.
 pub struct SpeechEngine {
     meta: LoadedPackMeta,
+    verification_record: Option<PackVerificationRecord>,
     kokoro: Session,
     wavlm: Session,
     vocoder: Session,
 }
 
 impl SpeechEngine {
-    /// Load a voice pack from `pack_dir` using default FP32 files.
+    /// Load a voice pack from `pack_dir` using default FP32 files and full SHA-256 verification.
     pub fn load(pack_dir: &Path, intra_threads: usize) -> Result<Self, SpeakError> {
         Self::load_with_overrides(pack_dir, &PackOverrides::default(), intra_threads)
     }
 
-    /// Load a voice pack from `pack_dir` with optional reduced-precision overrides.
+    /// Load a voice pack from `pack_dir` with optional overrides and full SHA-256 verification.
     pub fn load_with_overrides(
         pack_dir: &Path,
         overrides: &PackOverrides,
         intra_threads: usize,
     ) -> Result<Self, SpeakError> {
-        let (meta, models) = LoadedPackMeta::load_with_buffers(pack_dir, overrides)?;
+        Self::load_with_verification(pack_dir, overrides, intra_threads, PackVerification::Full)
+    }
+
+    /// Load a voice pack from `pack_dir` using the chosen [`PackVerification`] mode.
+    ///
+    /// - [`PackVerification::Full`]: reads and SHA-256 verifies every file in `manifest.files`,
+    ///   loading each ONNX model one at a time via `commit_from_memory` and dropping its buffer
+    ///   immediately to avoid TOCTOU races and limit peak memory.
+    /// - [`PackVerification::SkipSha256`]: binds the supplied [`PackVerificationRecord`] into
+    ///   this load call, enforces manifest SHA-256, safe paths, regular files, size bounds, and
+    ///   recorded timestamps (using `file.metadata()` on open handles for tables and pool), then
+    ///   loads all three ONNX models via `commit_from_file` and the speaker pool in parallel to
+    ///   keep peak memory below about 1.3 GB. On non-Unix platforms, falls back to `Full`.
+    pub fn load_with_verification(
+        pack_dir: &Path,
+        overrides: &PackOverrides,
+        intra_threads: usize,
+        verification: PackVerification<'_>,
+    ) -> Result<Self, SpeakError> {
+        let effective = resolve_effective_verification(verification);
+        let header = prepare_pack_header(pack_dir, overrides, effective)?;
+        let find_entry = |name: &str| -> Result<&ManifestFile, SpeakError> {
+            header
+                .manifest
+                .files
+                .iter()
+                .find(|f| f.name == name)
+                .ok_or_else(|| {
+                    SpeakError::InvalidPack(format!("missing {name} entry in manifest.json"))
+                })
+        };
+
         let env = ort::init()
             .build()
             .map_err(|e| SpeakError::Inference(format!("ort init failed: {e}")))?;
 
-        let build_session = |bytes: &[u8], label: &str| -> Result<Session, SpeakError> {
+        let make_builder = || -> Result<ort::session::builder::SessionBuilder, SpeakError> {
             Session::builder(&env)
                 .map_err(|e| SpeakError::Inference(format!("session builder failed: {e}")))?
                 .with_auto_device(AutoDevicePolicy::PreferCPU)
@@ -168,27 +203,237 @@ impl SpeechEngine {
                 .with_optimization_level(GraphOptimizationLevel::Level3)
                 .map_err(|e| SpeakError::Inference(format!("opt level failed: {e}")))?
                 .with_intra_threads(intra_threads)
-                .map_err(|e| SpeakError::Inference(format!("thread count failed: {e}")))?
-                .commit_from_memory(bytes)
-                .map_err(|e| SpeakError::Inference(format!("load {label} failed: {e}")))
+                .map_err(|e| SpeakError::Inference(format!("thread count failed: {e}")))
         };
 
-        let kokoro = build_session(&models.kokoro, "kokoro_d.onnx")?;
-        let wavlm = build_session(&models.wavlm, "wavlm_enc6.onnx")?;
-        let vocoder = build_session(&models.vocoder, "hifigan_vocoder.onnx")?;
-        drop(models);
+        match effective {
+            PackVerification::Full => {
+                let mut stamps: Vec<FileStamp> = header.table_stamps;
+                // Verify all remaining non-model/non-table entries (attribution and licence texts).
+                for entry in &header.manifest.files {
+                    if matches!(
+                        entry.name.as_str(),
+                        "kokoro_d.onnx"
+                            | "wavlm_enc6.onnx"
+                            | "hifigan_vocoder.onnx"
+                            | "kokoro_tokens.txt"
+                            | "em_alex.bin"
+                            | "thorsten_pool.bin"
+                    ) {
+                        continue;
+                    }
+                    let resolved = resolve_safe_pack_path(&header.pack_root, &entry.path)?;
+                    let meta = stream_verify_file(
+                        &resolved,
+                        entry.size,
+                        &entry.sha256,
+                        MAX_TOKENS_BYTES,
+                        &entry.name,
+                    )?;
+                    stamps.push(file_stamp_from_meta(&entry.path, &meta));
+                }
 
-        Ok(Self {
-            meta,
-            kokoro,
-            wavlm,
-            vocoder,
-        })
+                let pool = load_and_prepare_pool(
+                    &header.pool_path,
+                    &header.manifest,
+                    overrides,
+                    Some(find_entry("thorsten_pool.bin")?),
+                    header.pool_is_f16,
+                    PackVerification::Full,
+                )?;
+                if let Some(ps) = pool.stamp {
+                    stamps.push(ps);
+                }
+
+                let load_model_mem =
+                    |path: &Path,
+                     size: u64,
+                     sha: &str,
+                     label: &str|
+                     -> Result<(Session, std::fs::Metadata), SpeakError> {
+                        let (bytes, meta) =
+                            read_and_verify_bytes(path, size, sha, MAX_ONNX_BYTES, label)?;
+                        let session = make_builder()?.commit_from_memory(&bytes).map_err(|e| {
+                            SpeakError::Inference(format!("load {label} failed: {e}"))
+                        })?;
+                        drop(bytes);
+                        Ok((session, meta))
+                    };
+
+                let kok_entry = find_entry("kokoro_d.onnx")?;
+                let (kokoro, kok_meta) = load_model_mem(
+                    &header.kokoro_onnx,
+                    kok_entry.size,
+                    &kok_entry.sha256,
+                    "kokoro_d.onnx",
+                )?;
+                stamps.push(file_stamp_from_meta(&kok_entry.path, &kok_meta));
+                let wav_entry = find_entry("wavlm_enc6.onnx")?;
+                let (wavlm, wav_meta) = load_model_mem(
+                    &header.wavlm_onnx,
+                    wav_entry.size,
+                    &wav_entry.sha256,
+                    "wavlm_enc6.onnx",
+                )?;
+                stamps.push(file_stamp_from_meta(&wav_entry.path, &wav_meta));
+                let vocoder = match &overrides.vocoder {
+                    Some(ov) => {
+                        let (sess, _meta) =
+                            load_model_mem(&ov.path, ov.size, &ov.sha256, "vocoder_override")?;
+                        sess
+                    }
+                    None => {
+                        let voc_entry = find_entry("hifigan_vocoder.onnx")?;
+                        let (sess, voc_meta) = load_model_mem(
+                            &header.vocoder_onnx,
+                            voc_entry.size,
+                            &voc_entry.sha256,
+                            "hifigan_vocoder.onnx",
+                        )?;
+                        stamps.push(file_stamp_from_meta(&voc_entry.path, &voc_meta));
+                        sess
+                    }
+                };
+
+                let verification_record = if overrides.vocoder.is_none() && overrides.pool.is_none()
+                {
+                    stamps.sort_by(|a, b| a.path.cmp(&b.path));
+                    Some(PackVerificationRecord {
+                        format_version: 1,
+                        manifest_sha256: header.manifest_sha256,
+                        files: stamps,
+                    })
+                } else {
+                    None
+                };
+
+                let meta = LoadedPackMeta {
+                    pool_rows: header.manifest.pool.rows,
+                    manifest: header.manifest,
+                    kokoro_onnx: header.kokoro_onnx,
+                    wavlm_onnx: header.wavlm_onnx,
+                    vocoder_onnx: header.vocoder_onnx,
+                    tokens: header.tokens,
+                    style_table: header.style_table,
+                    pool_norm: pool.norm,
+                    pool_raw: pool.raw,
+                };
+                Ok(Self {
+                    meta,
+                    verification_record,
+                    kokoro,
+                    wavlm,
+                    vocoder,
+                })
+            }
+            PackVerification::SkipSha256(record) => {
+                let pool_entry = find_entry("thorsten_pool.bin").ok();
+                let (kok_res, wav_res, voc_res, pool_res) = std::thread::scope(|scope| {
+                    let h_kok = scope.spawn(|| {
+                        make_builder()?
+                            .commit_from_file(&header.kokoro_onnx)
+                            .map_err(|e| {
+                                SpeakError::Inference(format!("load kokoro_d.onnx failed: {e}"))
+                            })
+                    });
+                    let h_wav = scope.spawn(|| {
+                        make_builder()?
+                            .commit_from_file(&header.wavlm_onnx)
+                            .map_err(|e| {
+                                SpeakError::Inference(format!("load wavlm_enc6.onnx failed: {e}"))
+                            })
+                    });
+                    let h_voc = scope.spawn(|| match &overrides.vocoder {
+                        Some(ov) => {
+                            let (bytes, _meta) = read_and_verify_bytes(
+                                &ov.path,
+                                ov.size,
+                                &ov.sha256,
+                                MAX_ONNX_BYTES,
+                                "vocoder_override",
+                            )?;
+                            make_builder()?.commit_from_memory(&bytes).map_err(|e| {
+                                SpeakError::Inference(format!("load vocoder_override failed: {e}"))
+                            })
+                        }
+                        None => make_builder()?
+                            .commit_from_file(&header.vocoder_onnx)
+                            .map_err(|e| {
+                                SpeakError::Inference(format!(
+                                    "load hifigan_vocoder.onnx failed: {e}"
+                                ))
+                            }),
+                    });
+                    let h_pool = scope.spawn(|| {
+                        load_and_prepare_pool(
+                            &header.pool_path,
+                            &header.manifest,
+                            overrides,
+                            pool_entry,
+                            header.pool_is_f16,
+                            PackVerification::SkipSha256(record),
+                        )
+                    });
+                    (
+                        h_kok.join().unwrap_or_else(|_| {
+                            Err(SpeakError::Inference(
+                                "kokoro loader thread panicked".to_owned(),
+                            ))
+                        }),
+                        h_wav.join().unwrap_or_else(|_| {
+                            Err(SpeakError::Inference(
+                                "wavlm loader thread panicked".to_owned(),
+                            ))
+                        }),
+                        h_voc.join().unwrap_or_else(|_| {
+                            Err(SpeakError::Inference(
+                                "vocoder loader thread panicked".to_owned(),
+                            ))
+                        }),
+                        h_pool.join().unwrap_or_else(|_| {
+                            Err(SpeakError::Inference(
+                                "pool loader thread panicked".to_owned(),
+                            ))
+                        }),
+                    )
+                });
+
+                let kokoro = kok_res?;
+                let wavlm = wav_res?;
+                let vocoder = voc_res?;
+                let pool = pool_res?;
+
+                let meta = LoadedPackMeta {
+                    pool_rows: header.manifest.pool.rows,
+                    manifest: header.manifest,
+                    kokoro_onnx: header.kokoro_onnx,
+                    wavlm_onnx: header.wavlm_onnx,
+                    vocoder_onnx: header.vocoder_onnx,
+                    tokens: header.tokens,
+                    style_table: header.style_table,
+                    pool_norm: pool.norm,
+                    pool_raw: pool.raw,
+                };
+                Ok(Self {
+                    meta,
+                    verification_record: None,
+                    kokoro,
+                    wavlm,
+                    vocoder,
+                })
+            }
+        }
     }
 
     /// Loaded pack metadata.
     pub fn meta(&self) -> &LoadedPackMeta {
         &self.meta
+    }
+
+    /// Verification record produced from the open file handles hashed during
+    /// [`PackVerification::Full`] loading (without overrides).
+    pub fn verification_record(&self) -> Option<&PackVerificationRecord> {
+        self.verification_record.as_ref()
     }
 
     /// Synthesize a standalone word inside a carrier sentence, converting the
