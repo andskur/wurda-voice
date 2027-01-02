@@ -10,7 +10,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100.1"
 license = "MPL-2.0"
-repository = "https://github.com/andskur/wurda-voice"
+repository = "https://github.com/wurdanet/wurda-voice"
 
 [workspace.dependencies]
 jsonschema = { version = "0.66", default-features = false }
