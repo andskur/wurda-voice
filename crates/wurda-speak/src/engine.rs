@@ -13,10 +13,11 @@ use ort::value::Tensor;
 use crate::error::SpeakError;
 use crate::ipa::ensure_primary_stress;
 use crate::pack::{
-    FEATURE_DIM, KOKORO_SAMPLE_RATE, LoadedPackMeta, MAX_ONNX_BYTES, MAX_TOKENS_BYTES,
-    ManifestFile, OUTPUT_SAMPLE_RATE, PackOverrides, PackVerification, STYLE_DIM, STYLE_ROWS,
-    l2_normalize_rows, load_and_prepare_pool, prepare_pack_header, read_and_verify_bytes,
-    resolve_effective_verification, resolve_safe_pack_path, stream_verify_file,
+    FEATURE_DIM, FileStamp, KOKORO_SAMPLE_RATE, LoadedPackMeta, MAX_ONNX_BYTES, MAX_TOKENS_BYTES,
+    ManifestFile, OUTPUT_SAMPLE_RATE, PackOverrides, PackVerification, PackVerificationRecord,
+    STYLE_DIM, STYLE_ROWS, file_stamp_from_meta, l2_normalize_rows, load_and_prepare_pool,
+    prepare_pack_header, read_and_verify_bytes, resolve_effective_verification,
+    resolve_safe_pack_path, stream_verify_file,
 };
 use crate::resample::resample_24k_to_16k;
 
@@ -138,6 +139,7 @@ pub struct DebugTrace {
 /// Loaded offline speech synthesis engine.
 pub struct SpeechEngine {
     meta: LoadedPackMeta,
+    verification_record: Option<PackVerificationRecord>,
     kokoro: Session,
     wavlm: Session,
     vocoder: Session,
@@ -206,6 +208,7 @@ impl SpeechEngine {
 
         match effective {
             PackVerification::Full => {
+                let mut stamps: Vec<FileStamp> = header.table_stamps;
                 // Verify all remaining non-model/non-table entries (attribution and licence texts).
                 for entry in &header.manifest.files {
                     if matches!(
@@ -220,16 +223,17 @@ impl SpeechEngine {
                         continue;
                     }
                     let resolved = resolve_safe_pack_path(&header.pack_root, &entry.path)?;
-                    let _ = stream_verify_file(
+                    let meta = stream_verify_file(
                         &resolved,
                         entry.size,
                         &entry.sha256,
                         MAX_TOKENS_BYTES,
                         &entry.name,
                     )?;
+                    stamps.push(file_stamp_from_meta(&entry.path, &meta));
                 }
 
-                let (pool_raw, pool_norm) = load_and_prepare_pool(
+                let pool = load_and_prepare_pool(
                     &header.pool_path,
                     &header.manifest,
                     overrides,
@@ -237,45 +241,70 @@ impl SpeechEngine {
                     header.pool_is_f16,
                     PackVerification::Full,
                 )?;
+                if let Some(ps) = pool.stamp {
+                    stamps.push(ps);
+                }
 
-                let load_model_mem = |path: &Path,
-                                      size: u64,
-                                      sha: &str,
-                                      label: &str|
-                 -> Result<Session, SpeakError> {
-                    let bytes = read_and_verify_bytes(path, size, sha, MAX_ONNX_BYTES, label)?;
-                    let session = make_builder()?
-                        .commit_from_memory(&bytes)
-                        .map_err(|e| SpeakError::Inference(format!("load {label} failed: {e}")))?;
-                    drop(bytes);
-                    Ok(session)
-                };
+                let load_model_mem =
+                    |path: &Path,
+                     size: u64,
+                     sha: &str,
+                     label: &str|
+                     -> Result<(Session, std::fs::Metadata), SpeakError> {
+                        let (bytes, meta) =
+                            read_and_verify_bytes(path, size, sha, MAX_ONNX_BYTES, label)?;
+                        let session = make_builder()?.commit_from_memory(&bytes).map_err(|e| {
+                            SpeakError::Inference(format!("load {label} failed: {e}"))
+                        })?;
+                        drop(bytes);
+                        Ok((session, meta))
+                    };
 
                 let kok_entry = find_entry("kokoro_d.onnx")?;
-                let kokoro = load_model_mem(
+                let (kokoro, kok_meta) = load_model_mem(
                     &header.kokoro_onnx,
                     kok_entry.size,
                     &kok_entry.sha256,
                     "kokoro_d.onnx",
                 )?;
+                stamps.push(file_stamp_from_meta(&kok_entry.path, &kok_meta));
                 let wav_entry = find_entry("wavlm_enc6.onnx")?;
-                let wavlm = load_model_mem(
+                let (wavlm, wav_meta) = load_model_mem(
                     &header.wavlm_onnx,
                     wav_entry.size,
                     &wav_entry.sha256,
                     "wavlm_enc6.onnx",
                 )?;
+                stamps.push(file_stamp_from_meta(&wav_entry.path, &wav_meta));
                 let vocoder = match &overrides.vocoder {
-                    Some(ov) => load_model_mem(&ov.path, ov.size, &ov.sha256, "vocoder_override")?,
+                    Some(ov) => {
+                        let (sess, _meta) =
+                            load_model_mem(&ov.path, ov.size, &ov.sha256, "vocoder_override")?;
+                        sess
+                    }
                     None => {
                         let voc_entry = find_entry("hifigan_vocoder.onnx")?;
-                        load_model_mem(
+                        let (sess, voc_meta) = load_model_mem(
                             &header.vocoder_onnx,
                             voc_entry.size,
                             &voc_entry.sha256,
                             "hifigan_vocoder.onnx",
-                        )?
+                        )?;
+                        stamps.push(file_stamp_from_meta(&voc_entry.path, &voc_meta));
+                        sess
                     }
+                };
+
+                let verification_record = if overrides.vocoder.is_none() && overrides.pool.is_none()
+                {
+                    stamps.sort_by(|a, b| a.path.cmp(&b.path));
+                    Some(PackVerificationRecord {
+                        format_version: 1,
+                        manifest_sha256: header.manifest_sha256,
+                        files: stamps,
+                    })
+                } else {
+                    None
                 };
 
                 let meta = LoadedPackMeta {
@@ -286,11 +315,12 @@ impl SpeechEngine {
                     vocoder_onnx: header.vocoder_onnx,
                     tokens: header.tokens,
                     style_table: header.style_table,
-                    pool_norm,
-                    pool_raw,
+                    pool_norm: pool.norm,
+                    pool_raw: pool.raw,
                 };
                 Ok(Self {
                     meta,
+                    verification_record,
                     kokoro,
                     wavlm,
                     vocoder,
@@ -315,7 +345,7 @@ impl SpeechEngine {
                     });
                     let h_voc = scope.spawn(|| match &overrides.vocoder {
                         Some(ov) => {
-                            let bytes = read_and_verify_bytes(
+                            let (bytes, _meta) = read_and_verify_bytes(
                                 &ov.path,
                                 ov.size,
                                 &ov.sha256,
@@ -371,7 +401,7 @@ impl SpeechEngine {
                 let kokoro = kok_res?;
                 let wavlm = wav_res?;
                 let vocoder = voc_res?;
-                let (pool_raw, pool_norm) = pool_res?;
+                let pool = pool_res?;
 
                 let meta = LoadedPackMeta {
                     pool_rows: header.manifest.pool.rows,
@@ -381,11 +411,12 @@ impl SpeechEngine {
                     vocoder_onnx: header.vocoder_onnx,
                     tokens: header.tokens,
                     style_table: header.style_table,
-                    pool_norm,
-                    pool_raw,
+                    pool_norm: pool.norm,
+                    pool_raw: pool.raw,
                 };
                 Ok(Self {
                     meta,
+                    verification_record: None,
                     kokoro,
                     wavlm,
                     vocoder,
@@ -397,6 +428,12 @@ impl SpeechEngine {
     /// Loaded pack metadata.
     pub fn meta(&self) -> &LoadedPackMeta {
         &self.meta
+    }
+
+    /// Verification record produced from the open file handles hashed during
+    /// [`PackVerification::Full`] loading (without overrides).
+    pub fn verification_record(&self) -> Option<&PackVerificationRecord> {
+        self.verification_record.as_ref()
     }
 
     /// Synthesize a standalone word inside a carrier sentence, converting the

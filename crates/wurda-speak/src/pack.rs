@@ -121,40 +121,6 @@ impl PackVerificationRecord {
         Ok(parent.join(format!("{name}.verified.json")))
     }
 
-    /// Build a record from a pack directory whose files have already been
-    /// fully verified. Checks safe relative paths, regular files, and sizes.
-    pub fn from_verified_pack(pack_dir: &Path) -> Result<Self, SpeakError> {
-        let (pack_root, m_sha, manifest) = load_manifest_checked(pack_dir)?;
-        let mut files = Vec::with_capacity(manifest.files.len());
-        for entry in &manifest.files {
-            let resolved = resolve_safe_pack_path(&pack_root, &entry.path)?;
-            let meta = fs::metadata(&resolved).map_err(|e| {
-                SpeakError::InvalidPack(format!("missing pack file '{}': {e}", entry.path))
-            })?;
-            if !meta.is_file() {
-                return Err(SpeakError::InvalidPack(format!(
-                    "pack entry '{}' is not a regular file",
-                    entry.path
-                )));
-            }
-            if meta.len() != entry.size {
-                return Err(SpeakError::InvalidPack(format!(
-                    "pack entry '{}' size mismatch: got {}, expected {}",
-                    entry.path,
-                    meta.len(),
-                    entry.size
-                )));
-            }
-            files.push(file_stamp_from_meta(&entry.path, &meta));
-        }
-        files.sort_by(|a, b| a.path.cmp(&b.path));
-        Ok(Self {
-            format_version: RECORD_FORMAT_VERSION,
-            manifest_sha256: m_sha,
-            files,
-        })
-    }
-
     /// Read and parse a verification record from `path` (capped at 1 MiB).
     pub fn read_from(path: &Path) -> Result<Self, SpeakError> {
         let meta = fs::metadata(path).map_err(|e| {
@@ -330,7 +296,7 @@ fn stamp_matches_meta(stamp: &FileStamp, meta: &fs::Metadata) -> bool {
         && current.ctime_nanos == stamp.ctime_nanos
 }
 
-fn file_stamp_from_meta(path: &str, meta: &fs::Metadata) -> FileStamp {
+pub(crate) fn file_stamp_from_meta(path: &str, meta: &fs::Metadata) -> FileStamp {
     let (mtime_secs, mtime_nanos) = system_time_to_pair(meta.modified().ok());
     #[cfg(unix)]
     let (ctime_secs, ctime_nanos) = {
@@ -453,6 +419,7 @@ pub struct PackOverrides {
 /// Prepared voice pack header and resolved asset paths before model/pool loading.
 pub(crate) struct PreparedPackHeader {
     pub(crate) manifest: VoicePackManifest,
+    pub(crate) manifest_sha256: String,
     pub(crate) pack_root: PathBuf,
     pub(crate) kokoro_onnx: PathBuf,
     pub(crate) wavlm_onnx: PathBuf,
@@ -461,6 +428,7 @@ pub(crate) struct PreparedPackHeader {
     pub(crate) pool_is_f16: bool,
     pub(crate) tokens: TokenInventory,
     pub(crate) style_table: Vec<f32>,
+    pub(crate) table_stamps: Vec<FileStamp>,
 }
 
 /// Resolved paths and preloaded lightweight tables for a voice pack.
@@ -544,7 +512,7 @@ impl LoadedPackMeta {
             }
         }
 
-        let (pool_raw, pool_norm) = load_and_prepare_pool(
+        let pool = load_and_prepare_pool(
             &header.pool_path,
             &header.manifest,
             overrides,
@@ -561,8 +529,8 @@ impl LoadedPackMeta {
             vocoder_onnx: header.vocoder_onnx,
             tokens: header.tokens,
             style_table: header.style_table,
-            pool_norm,
-            pool_raw,
+            pool_norm: pool.norm,
+            pool_raw: pool.raw,
         })
     }
 }
@@ -715,8 +683,9 @@ pub(crate) fn prepare_pack_header(
 
     let tokens_entry = find_entry("kokoro_tokens.txt")?;
     let tokens_path = resolve_safe_pack_path(&pack_root, &tokens_entry.path)?;
-    let tokens_bytes = read_checked_bytes(
+    let (tokens_bytes, tokens_meta) = read_checked_bytes(
         &tokens_path,
+        &tokens_entry.path,
         tokens_entry.size,
         &tokens_entry.sha256,
         MAX_TOKENS_BYTES,
@@ -730,8 +699,9 @@ pub(crate) fn prepare_pack_header(
 
     let style_entry = find_entry("em_alex.bin")?;
     let style_path = resolve_safe_pack_path(&pack_root, &style_entry.path)?;
-    let style_bytes = read_checked_bytes(
+    let (style_bytes, style_meta) = read_checked_bytes(
         &style_path,
+        &style_entry.path,
         style_entry.size,
         &style_entry.sha256,
         MAX_STYLE_BYTES,
@@ -752,6 +722,11 @@ pub(crate) fn prepare_pack_header(
         .map(|b| f32::from_le_bytes(*b))
         .collect();
 
+    let table_stamps = vec![
+        file_stamp_from_meta(&tokens_entry.path, &tokens_meta),
+        file_stamp_from_meta(&style_entry.path, &style_meta),
+    ];
+
     let (pool_path, pool_is_f16) = match &overrides.pool {
         Some(ov) => (ov.path.clone(), overrides.pool_is_f16),
         None => (
@@ -762,6 +737,7 @@ pub(crate) fn prepare_pack_header(
 
     Ok(PreparedPackHeader {
         manifest,
+        manifest_sha256: manifest_sha,
         pack_root,
         kokoro_onnx,
         wavlm_onnx,
@@ -770,7 +746,14 @@ pub(crate) fn prepare_pack_header(
         pool_is_f16,
         tokens,
         style_table,
+        table_stamps,
     })
+}
+
+pub(crate) struct PreparedPool {
+    pub(crate) raw: Vec<f32>,
+    pub(crate) norm: Vec<f32>,
+    pub(crate) stamp: Option<FileStamp>,
 }
 
 pub(crate) fn load_and_prepare_pool(
@@ -780,29 +763,34 @@ pub(crate) fn load_and_prepare_pool(
     manifest_entry: Option<&ManifestFile>,
     is_f16: bool,
     verification: PackVerification<'_>,
-) -> Result<(Vec<f32>, Vec<f32>), SpeakError> {
-    let pool_bytes = match &overrides.pool {
-        Some(ov) => read_and_verify_bytes(
-            &ov.path,
-            ov.size,
-            &ov.sha256,
-            MAX_POOL_BYTES,
-            "pool_override",
-        )?,
+) -> Result<PreparedPool, SpeakError> {
+    let (pool_bytes, pool_stamp) = match &overrides.pool {
+        Some(ov) => {
+            let (b, _meta) = read_and_verify_bytes(
+                &ov.path,
+                ov.size,
+                &ov.sha256,
+                MAX_POOL_BYTES,
+                "pool_override",
+            )?;
+            (b, None)
+        }
         None => {
             let entry = manifest_entry.ok_or_else(|| {
                 SpeakError::InvalidPack(
                     "missing thorsten_pool.bin entry in manifest.json".to_owned(),
                 )
             })?;
-            read_checked_bytes(
+            let (b, meta) = read_checked_bytes(
                 pool_path,
+                &entry.path,
                 entry.size,
                 &entry.sha256,
                 MAX_POOL_BYTES,
                 "thorsten_pool.bin",
                 verification,
-            )?
+            )?;
+            (b, Some(file_stamp_from_meta(&entry.path, &meta)))
         }
     };
     let pool_raw = parse_pool_bytes(
@@ -814,7 +802,11 @@ pub(crate) fn load_and_prepare_pool(
     )?;
     drop(pool_bytes);
     let pool_norm = l2_normalize_rows(&pool_raw, FEATURE_DIM);
-    Ok((pool_raw, pool_norm))
+    Ok(PreparedPool {
+        raw: pool_raw,
+        norm: pool_norm,
+        stamp: pool_stamp,
+    })
 }
 
 pub(crate) fn resolve_safe_pack_path(pack_root: &Path, raw: &str) -> Result<PathBuf, SpeakError> {
@@ -955,12 +947,13 @@ fn check_metadata_bounds(
 
 fn read_checked_bytes(
     path: &Path,
+    stamp_key: &str,
     expected_size: u64,
     expected_sha256: &str,
     max_bytes: u64,
     label: &str,
     verification: PackVerification<'_>,
-) -> Result<Vec<u8>, SpeakError> {
+) -> Result<(Vec<u8>, fs::Metadata), SpeakError> {
     match verification {
         PackVerification::Full => {
             read_and_verify_bytes(path, expected_size, expected_sha256, max_bytes, label)
@@ -973,19 +966,19 @@ fn read_checked_bytes(
             check_metadata_bounds(&meta, expected_size, max_bytes, label)?;
             #[cfg(unix)]
             {
-                let stamp = record.stamp_for(label).ok_or_else(|| {
+                let stamp = record.stamp_for(stamp_key).ok_or_else(|| {
                     SpeakError::InvalidPack(format!(
-                        "verification record missing entry for '{label}'"
+                        "verification record missing entry for '{stamp_key}'"
                     ))
                 })?;
                 if !stamp_matches_meta(stamp, &meta) {
                     return Err(SpeakError::InvalidPack(format!(
-                        "pack entry '{label}' changed since verification record was written"
+                        "pack entry '{stamp_key}' changed since verification record was written"
                     )));
                 }
             }
             #[cfg(not(unix))]
-            let _ = record;
+            let _ = (record, stamp_key);
             let cap = usize::try_from(expected_size)
                 .map_err(|_| SpeakError::InvalidPack(format!("pack entry '{label}' too large")))?;
             let mut bytes = Vec::with_capacity(cap);
@@ -995,7 +988,7 @@ fn read_checked_bytes(
                     "pack entry '{label}' size changed during read: got {n}, expected {expected_size}"
                 )));
             }
-            Ok(bytes)
+            Ok((bytes, meta))
         }
     }
 }
@@ -1006,7 +999,7 @@ pub(crate) fn read_and_verify_bytes(
     expected_sha256: &str,
     max_bytes: u64,
     label: &str,
-) -> Result<Vec<u8>, SpeakError> {
+) -> Result<(Vec<u8>, fs::Metadata), SpeakError> {
     let file = File::open(path)
         .map_err(|e| SpeakError::InvalidPack(format!("missing pack file '{label}': {e}")))?;
     let meta = file.metadata()?;
@@ -1026,7 +1019,7 @@ pub(crate) fn read_and_verify_bytes(
             "pack entry '{label}' SHA-256 mismatch: got {hex}, expected {expected_sha256}"
         )));
     }
-    Ok(bytes)
+    Ok((bytes, meta))
 }
 
 fn parse_pool_bytes(
@@ -1280,7 +1273,7 @@ mod tests {
             "size mismatch",
         );
 
-        // Relative traversal rejected in both Full and SkipSha256.
+        // Relative traversal rejected in both Full and SkipSha256 (LoadedPackMeta and SpeechEngine).
         let mut trav = files.clone();
         trav[0]["path"] = serde_json::json!("../outside.onnx");
         write_manifest(&base, serde_json::Value::Array(trav), 1, "float32");
@@ -1296,6 +1289,18 @@ mod tests {
             ),
             "escapes pack directory",
         );
+        match crate::SpeechEngine::load_with_verification(
+            &base,
+            &PackOverrides::default(),
+            1,
+            PackVerification::Full,
+        ) {
+            Err(SpeakError::InvalidPack(msg)) => {
+                assert!(msg.contains("escapes pack directory"), "{msg}")
+            }
+            Err(other) => panic!("expected escapes pack directory error, got {other:?}"),
+            Ok(_) => panic!("expected escapes pack directory error, got Ok"),
+        }
 
         // Absolute path rejected.
         let mut abs_p = files.clone();
@@ -1327,24 +1332,23 @@ mod tests {
                 "symlink resolution",
             );
             // SpeechEngine::load_with_verification enforces symlink escape too.
-            assert!(
-                crate::SpeechEngine::load_with_verification(
+            for mode in [
+                PackVerification::SkipSha256(&size_rec),
+                PackVerification::Full,
+            ] {
+                match crate::SpeechEngine::load_with_verification(
                     &base,
                     &PackOverrides::default(),
                     1,
-                    PackVerification::SkipSha256(&size_rec),
-                )
-                .is_err()
-            );
-            assert!(
-                crate::SpeechEngine::load_with_verification(
-                    &base,
-                    &PackOverrides::default(),
-                    1,
-                    PackVerification::Full,
-                )
-                .is_err()
-            );
+                    mode,
+                ) {
+                    Err(SpeakError::InvalidPack(msg)) => {
+                        assert!(msg.contains("symlink resolution"), "{msg}")
+                    }
+                    Err(other) => panic!("expected symlink resolution error, got {other:?}"),
+                    Ok(_) => panic!("expected symlink resolution error, got Ok"),
+                }
+            }
         }
 
         // Missing entry rejected.
@@ -1489,6 +1493,14 @@ mod tests {
                 .unwrap();
             fs::rename(&tmp_in, &kok_path).unwrap();
             assert!(!rec_ren.matches_pack(&pack_dir).unwrap());
+            assert_invalid_pack(
+                LoadedPackMeta::load_with_verification(
+                    &pack_dir,
+                    &PackOverrides::default(),
+                    PackVerification::SkipSha256(&rec_ren),
+                ),
+                "verification record does not match",
+            );
 
             // Restore and test hardlink replacement.
             fs::write(&kok_path, b"onnx").unwrap();
@@ -1501,6 +1513,14 @@ mod tests {
             fs::remove_file(&kok_path).unwrap();
             fs::hard_link(&alt, &kok_path).unwrap();
             assert!(!rec_hl.matches_pack(&pack_dir).unwrap());
+            assert_invalid_pack(
+                LoadedPackMeta::load_with_verification(
+                    &pack_dir,
+                    &PackOverrides::default(),
+                    PackVerification::SkipSha256(&rec_hl),
+                ),
+                "verification record does not match",
+            );
 
             // Restore original bytes for manifest-change check below.
             fs::remove_file(&kok_path).unwrap();

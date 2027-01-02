@@ -9,7 +9,7 @@ All notable changes to `wurda-voice` are documented in this file.
 ### Added
 
 - `PackVerification` (`Full` default, `SkipSha256(&PackVerificationRecord)` opt-in, marked `#[non_exhaustive]`) for `LoadedPackMeta::load_with_verification` and `SpeechEngine::load_with_verification`.
-- `PackVerificationRecord`, `FileStamp` (both `#[non_exhaustive]`), `manifest_sha256`, and `verify_pack_files_full` to save and check manifest SHA-256, file sizes, and modification/change times in a sidecar `<dir>.verified.json` file.
+- `PackVerificationRecord`, `FileStamp` (both `#[non_exhaustive]`), `manifest_sha256`, `verify_pack_files_full`, and `SpeechEngine::verification_record()` to save and check manifest SHA-256, file sizes, and modification/change times in a sidecar `<dir>.verified.json` file. Records can only be produced by full SHA-256 verification.
 
 ### Changed
 
