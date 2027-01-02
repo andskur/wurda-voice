@@ -13,10 +13,10 @@ use ort::value::Tensor;
 use crate::error::SpeakError;
 use crate::ipa::ensure_primary_stress;
 use crate::pack::{
-    FEATURE_DIM, KOKORO_SAMPLE_RATE, LoadedPackMeta, ManifestFile, OUTPUT_SAMPLE_RATE,
-    PackOverrides, PackVerification, STYLE_DIM, STYLE_ROWS, l2_normalize_rows,
-    load_and_prepare_pool, prepare_pack_header, read_and_verify_bytes, resolve_safe_pack_path,
-    stream_verify_file,
+    FEATURE_DIM, KOKORO_SAMPLE_RATE, LoadedPackMeta, MAX_ONNX_BYTES, MAX_TOKENS_BYTES,
+    ManifestFile, OUTPUT_SAMPLE_RATE, PackOverrides, PackVerification, STYLE_DIM, STYLE_ROWS,
+    l2_normalize_rows, load_and_prepare_pool, prepare_pack_header, read_and_verify_bytes,
+    resolve_effective_verification, resolve_safe_pack_path, stream_verify_file,
 };
 use crate::resample::resample_24k_to_16k;
 
@@ -143,11 +143,6 @@ pub struct SpeechEngine {
     vocoder: Session,
 }
 
-/// Upper bound on any single ONNX model file size (512 MiB).
-const MAX_ONNX_BYTES: u64 = 512 * 1024 * 1024;
-/// Upper bound on non-model metadata files checked during full verification (1 MiB).
-const MAX_META_BYTES: u64 = 1024 * 1024;
-
 impl SpeechEngine {
     /// Load a voice pack from `pack_dir` using default FP32 files and full SHA-256 verification.
     pub fn load(pack_dir: &Path, intra_threads: usize) -> Result<Self, SpeakError> {
@@ -168,15 +163,19 @@ impl SpeechEngine {
     /// - [`PackVerification::Full`]: reads and SHA-256 verifies every file in `manifest.files`,
     ///   loading each ONNX model one at a time via `commit_from_memory` and dropping its buffer
     ///   immediately to avoid TOCTOU races and limit peak memory.
-    /// - [`PackVerification::SkipSha256`]: enforces safe paths, regular files, and exact sizes,
-    ///   then loads all three ONNX models via `commit_from_file` and the speaker pool in parallel.
+    /// - [`PackVerification::SkipSha256`]: binds the supplied [`PackVerificationRecord`] into
+    ///   this load call, enforces manifest SHA-256, safe paths, regular files, size bounds, and
+    ///   recorded timestamps (using `file.metadata()` on open handles for tables and pool), then
+    ///   loads all three ONNX models via `commit_from_file` and the speaker pool in parallel to
+    ///   keep peak memory below about 1.3 GB. On non-Unix platforms, falls back to `Full`.
     pub fn load_with_verification(
         pack_dir: &Path,
         overrides: &PackOverrides,
         intra_threads: usize,
-        verification: PackVerification,
+        verification: PackVerification<'_>,
     ) -> Result<Self, SpeakError> {
-        let header = prepare_pack_header(pack_dir, overrides, verification)?;
+        let effective = resolve_effective_verification(verification);
+        let header = prepare_pack_header(pack_dir, overrides, effective)?;
         let find_entry = |name: &str| -> Result<&ManifestFile, SpeakError> {
             header
                 .manifest
@@ -205,7 +204,7 @@ impl SpeechEngine {
                 .map_err(|e| SpeakError::Inference(format!("thread count failed: {e}")))
         };
 
-        match verification {
+        match effective {
             PackVerification::Full => {
                 // Verify all remaining non-model/non-table entries (attribution and licence texts).
                 for entry in &header.manifest.files {
@@ -225,7 +224,7 @@ impl SpeechEngine {
                         &resolved,
                         entry.size,
                         &entry.sha256,
-                        MAX_META_BYTES,
+                        MAX_TOKENS_BYTES,
                         &entry.name,
                     )?;
                 }
@@ -297,7 +296,7 @@ impl SpeechEngine {
                     vocoder,
                 })
             }
-            PackVerification::SkipSha256 => {
+            PackVerification::SkipSha256(record) => {
                 let pool_entry = find_entry("thorsten_pool.bin").ok();
                 let (kok_res, wav_res, voc_res, pool_res) = std::thread::scope(|scope| {
                     let h_kok = scope.spawn(|| {
@@ -342,7 +341,7 @@ impl SpeechEngine {
                             overrides,
                             pool_entry,
                             header.pool_is_f16,
-                            PackVerification::SkipSha256,
+                            PackVerification::SkipSha256(record),
                         )
                     });
                     (
